@@ -222,3 +222,23 @@ describe('shared global router: duplicate route across apps', () => {
     expect(first.handlersFor('/x')).toHaveLength(3)
   })
 })
+
+describe('router options', () => {
+  it('passes disableDuplicatePath through to the router', () => {
+    const wooks = new Wooks({ router: { disableDuplicatePath: true } })
+    wooks.on('GET', '/x', handler('first'))
+    expect(() => wooks.on('GET', '/x', handler('second'))).toThrow(/duplicated path/)
+  })
+
+  it('keeps the router silent unless `silent: false` is given', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    try {
+      new Wooks().on('GET', '/x', handler('first'))
+      expect(info).not.toHaveBeenCalled()
+      new Wooks({ router: { silent: false } }).on('GET', '/x', handler('first'))
+      expect(info).toHaveBeenCalled()
+    } finally {
+      info.mockRestore()
+    }
+  })
+})

@@ -4,6 +4,7 @@ import type {
   THttpMethod,
   TParsedSegment,
   TProstoLookupResult,
+  TProstoRouterOptions,
   TProstoRouterPathHandle,
 } from '@prostojs/router'
 import { ProstoRouter } from '@prostojs/router'
@@ -16,15 +17,17 @@ import type { TWooksHandler } from './types'
 export interface TWooksOptions {
   /** Custom logger instance to use instead of the default. */
   logger?: TConsoleBase
-  /** Router configuration options. */
-  router?: {
-    /** When true, `/path` and `/path/` are treated as the same route. */
-    ignoreTrailingSlash?: boolean
-    /** When true, route matching is case-insensitive. */
-    ignoreCase?: boolean
-    /** Maximum number of parsed routes to cache. */
-    cacheLimit?: number
-  }
+  /**
+   * Options for the underlying `@prostojs/router`:
+   * - `ignoreTrailingSlash` — `/path` and `/path/` are the same route (default `false`).
+   * - `ignoreCase` — route matching is case-insensitive (default `false`).
+   * - `cacheLimit` — cache up to N looked-up paths per method (default `0`, no cache).
+   * - `disableDuplicatePath` — registering a path that is already registered throws instead of
+   *   adding a handler to the route (default `false`).
+   * - `silent` — the router writes nothing to the console (Wooks default `true`; `false` prints
+   *   its start-up notice and its duplicate-path and custom-regex warnings).
+   */
+  router?: Partial<TProstoRouterOptions>
 }
 
 /** A matched route (from `Wooks.matchRoute()`): the route with its handlers plus the parsed route params. */
