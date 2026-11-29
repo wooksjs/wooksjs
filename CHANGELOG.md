@@ -1,3 +1,9 @@
+## [0.8.8](https://github.com/wooksjs/wooksjs/compare/v0.8.7...v0.8.8) (2026-11-29)
+
+
+### Bug Fixes
+
+* **wooks:** type the router option from @prostojs/router (disableDuplicatePath, silent) ([afb68d9](https://github.com/wooksjs/wooksjs/commit/afb68d97d5363d01f478b221a4484ee008453286))
 ## [0.8.7](https://github.com/wooksjs/wooksjs/compare/v0.8.6...v0.8.7) (2026-11-26)
 
 
