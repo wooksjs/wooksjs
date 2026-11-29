@@ -200,14 +200,15 @@ import { Wooks } from 'wooks'
 
 const wooks = new Wooks({
   router: {
-    ignoreTrailingSlash: true, // `/path` and `/path/` match the same route
-    ignoreCase: true,          // case-insensitive route matching
-    cacheLimit: 1000,          // max parsed routes to cache
+    ignoreTrailingSlash: true,
+    cacheLimit: 1000,
   },
 })
 
 const jobs = new WooksJob({}, wooks)
 ```
+
+All `router` options are listed in [Router options](/webapp/routing#router-options).
 
 ### `lookup()` and `lookupHandlers()`
 

@@ -32,17 +32,24 @@ app.on('GET', '/path', () => 'ok')  // generic form
 
 ### Router options
 
-Router behavior is configured via the `router` option of `createHttpApp`:
+Router behavior is configured via the `router` option of `createHttpApp` (the same option exists on `createCliApp`, `createWfApp` and `new Wooks()`):
 
 ```js
 const app = createHttpApp({
     router: {
-        ignoreTrailingSlash: true, // `/path` and `/path/` match the same route
-        ignoreCase: true,          // case-insensitive route matching
-        cacheLimit: 1000,          // max number of parsed routes to cache
+        ignoreTrailingSlash: true,
+        cacheLimit: 1000,
     },
 })
 ```
+
+| Option | Default | What it does |
+|---|---|---|
+| `ignoreTrailingSlash` | `false` | `/path` and `/path/` match the same route. |
+| `ignoreCase` | `false` | Route matching ignores letter case; `/Users` and `/users` are one route. |
+| `cacheLimit` | `0` | Caches up to this many looked-up paths per method, for faster repeat lookups. `0` turns the cache off. |
+| `disableDuplicatePath` | `false` | Registering a path that is already registered throws, instead of adding the handler to that route's [handler chain](/webapp/composables/response#multiple-handlers-on-one-route). Paths that differ only in param names (`/users/:id`, `/users/:uid`) count as the same path. |
+| `silent` | `true` | The router writes nothing to the console. Set `false` to see its start-up notice and its duplicate-path and custom-regex warnings. A `disableDuplicatePath` error is thrown either way. |
 
 ## Parametric routes
 

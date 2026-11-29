@@ -35,7 +35,7 @@ app.listen(3000)
 | ---------------- | ------------------------------------ | ---------------------------------------------------------------- |
 | `logger`         | `TConsoleBase`                       | Custom logger instance                                           |
 | `onNotFound`     | `TWooksHandler`                      | Handler when no route matches (default: 404 HttpError)           |
-| `router`         | router options                       | Custom router configuration                                      |
+| `router`         | router options                       | Router options — [router.md](router.md#configuration)            |
 | `requestLimits`  | `Omit<TRequestLimits, 'perRequest'>` | Default body size/timeout limits for all requests                |
 | `responseClass`  | `typeof WooksHttpResponse`           | Custom response subclass (default: `WooksHttpResponse`)          |
 | `defaultHeaders` | `Record<string, string \| string[]>` | Default headers applied to every response (e.g. securityHeaders); read once at app creation |

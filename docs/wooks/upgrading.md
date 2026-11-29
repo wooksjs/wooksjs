@@ -130,5 +130,6 @@ Added in later 0.8 releases:
 - 0.8.5: `HttpError` bodies keep `statusCode`, `message` and `error` typed after an `instanceof HttpError` check (and when the body type has an index signature), so casts such as `(e as HttpError).body` can go. The deprecated `getIp({ trustProxy: false })` returns IPv4-mapped addresses as plain IPv4, like `getIp()`. New recipe: [Behind a CDN and a load balancer](../webapp/proxy-trust.md#behind-a-cdn-and-a-load-balancer).
 - 0.8.6: [`renewStateToken()`](../wf/outlets.md#renewing-the-token) moves a run to a new state token from the next pause on, for a step that raises the privilege of the token holder. Behaviour changes in the same release: [Changed in 0.8.6](#changed-in-0-8-6).
 - 0.8.7: a warning when two apps on the shared global router register the same route. See [Changed in 0.8.7](#changed-in-0-8-7).
+- 0.8.8: the `router` option of `new Wooks()`, `createHttpApp()`, `createCliApp()` and `createWfApp()` is typed from `@prostojs/router`'s own options, so `disableDuplicatePath` (throw when a path is registered twice) and `silent` (Wooks default `true`) type-check; they always reached the router at run time. `TProstoRouterOptions` is exported from `wooks` as a type. See [Router options](../webapp/routing.md#router-options).
 
 The full list is in the [changelog](https://github.com/wooksjs/wooksjs/blob/main/CHANGELOG.md).

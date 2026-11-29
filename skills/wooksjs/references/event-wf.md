@@ -69,7 +69,7 @@ const app2 = createWfApp({}, wooks)
 
 - `onNotFound` — handler invoked when `start()` finds no flow for the id (never on `resume()`). Must return `{ id, init? }` and be pure — `resolveSchemaId()` also calls it (see [wf-outlets.md](wf-outlets.md#access-control-allow--resumeonly--startonly--block) rule 5).
 - `logger` — `TConsoleBase` for adapter logging (duplicate-step warnings, etc.).
-- `router` — `{ ignoreTrailingSlash?, ignoreCase?, cacheLimit? }` for the underlying router.
+- `router` — options for the underlying router ([router.md](router.md#configuration)).
 - `strictStepIds` — throw on duplicate `WF_STEP` id instead of warn (default `false`).
 - `onError` — consumed only by the protected `onError()` hook for subclasses; `WooksWf` itself never invokes it. Step errors propagate from `start()`/`resume()` — see [wf-advanced.md](wf-advanced.md#error-handling).
 

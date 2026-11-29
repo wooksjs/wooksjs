@@ -34,7 +34,7 @@ const app = createCliApp()
 | `onNotFound`       | `TWooksHandler`                       | Handler invoked when no route matches                     |
 | `onUnknownCommand` | `(params: string[], raiseError: () => void) => unknown` | Callback before "unknown command" error    |
 | `cliHelp`          | `TCliHelpRenderer \| TCliHelpOptions` | Help renderer instance or help options                    |
-| `router`           | `TWooksOptions['router']`             | Custom router configuration                               |
+| `router`           | `TWooksOptions['router']`             | Router options — [router.md](router.md#configuration)     |
 | `eventOptions`     | `EventContextOptions`                 | Declared but not consumed by `WooksCli` — passing it has no effect; context options are derived from the Wooks logger |
 
 Second argument `wooks` accepts a `Wooks` or `WooksAdapterBase` instance to share routing with another adapter (e.g., HTTP).

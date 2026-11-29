@@ -85,7 +85,7 @@ Creates a new adapter instance and registers a catch-all route on the Fastify ap
 | `raise404`       | `boolean`                  | `false` | Return 404 from Wooks for unmatched routes instead of using Fastify's not-found   |
 | `onNotFound`     | `() => unknown`            | —       | Custom handler for unmatched routes                                               |
 | `logger`         | `TConsoleBase`             | —       | Custom logger instance                                                            |
-| `router`         | `object`                   | —       | Router options (`ignoreTrailingSlash`, `ignoreCase`, `cacheLimit`)                |
+| `router`         | `object`                   | —       | [Router options](/webapp/routing#router-options)                                  |
 | `requestLimits`  | `object`                   | —       | Default request body size limits                                                  |
 | `defaultHeaders` | `Record<string, string>`   | —       | Headers added to every response                                                   |
 | `responseClass`  | `typeof WooksHttpResponse` | —       | Custom response class, see [Error Responses](/webapp/composables/response#error-responses)       |

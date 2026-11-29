@@ -12,7 +12,7 @@ app.get('/users/:id', () => {
 ## Contents
 
 - [Overview](#overview)
-- [Configuration](#configuration) — `ignoreTrailingSlash`, `ignoreCase`, `cacheLimit`
+- [Configuration](#configuration) — `ignoreTrailingSlash`, `ignoreCase`, `cacheLimit`, `disableDuplicatePath`, `silent`
 - [Parametric Routes](#parametric-routes) — `:param`, separators, regex constraints
 - [Wildcards](#wildcards) — `*` positions, suffix filter, multiple wildcards
 - [Optional Parameters](#optional-parameters) — `:param?`, perf note
@@ -36,23 +36,24 @@ not stripped — HTTP clients never send fragments, but `#` in a CLI/WS path is 
 
 ## Configuration
 
-Router options are passed when creating an app or a `Wooks` instance:
+Router options are passed when creating an app (`createHttpApp`, `createCliApp`, `createWfApp`) or a `Wooks` instance. Type: `TWooksOptions['router']` (= `Partial<TProstoRouterOptions>`, both exported from `wooks`).
 
 ```ts
 const app = createHttpApp({
   router: {
-    ignoreTrailingSlash: true,  // /path and /path/ treated as same (default: false)
-    ignoreCase: true,           // case-insensitive matching (default: false)
-    cacheLimit: 100,            // cache N resolved paths for faster repeat lookups (default: 0)
+    ignoreTrailingSlash: true,
+    cacheLimit: 100,
   },
 })
 ```
 
-| Option                 | Type      | Default | Description                                         |
-| ---------------------- | --------- | ------- | --------------------------------------------------- |
-| `ignoreTrailingSlash`  | `boolean` | `false` | Treat `/path` and `/path/` as identical             |
-| `ignoreCase`           | `boolean` | `false` | Case-insensitive route matching                     |
-| `cacheLimit`           | `number`  | `0`     | Cache resolved path→route mappings (0 = disabled)   |
+| Option                 | Type      | Default | Description                                                                                                                             |
+| ---------------------- | --------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `ignoreTrailingSlash`  | `boolean` | `false` | Treat `/path` and `/path/` as identical                                                                                                 |
+| `ignoreCase`           | `boolean` | `false` | Case-insensitive route matching                                                                                                         |
+| `cacheLimit`           | `number`  | `0`     | Cache up to N looked-up paths per method (0 = off)                                                                                      |
+| `disableDuplicatePath` | `boolean` | `false` | Registering an already-registered path THROWS instead of appending to its handler chain (param names don't count: `/u/:id` ≡ `/u/:uid`) |
+| `silent`               | `boolean` | `true`  | Router writes nothing to the console. `false` → start-up notice + duplicate-path / custom-regex warnings. Errors still throw            |
 
 ---
 

@@ -97,7 +97,7 @@ Creates a new adapter instance and registers Wooks middleware on the Express app
 | `raise404`       | `boolean`                  | `false` | Return 404 from Wooks for unmatched routes instead of falling through to Express |
 | `onNotFound`     | `() => unknown`            | —       | Custom handler for unmatched routes                                              |
 | `logger`         | `TConsoleBase`             | —       | Custom logger instance                                                           |
-| `router`         | `object`                   | —       | Router options (`ignoreTrailingSlash`, `ignoreCase`, `cacheLimit`)               |
+| `router`         | `object`                   | —       | [Router options](/webapp/routing#router-options)                                 |
 | `requestLimits`  | `object`                   | —       | Default request body size limits                                                 |
 | `defaultHeaders` | `Record<string, string>`   | —       | Headers added to every response                                                  |
 | `responseClass`  | `typeof WooksHttpResponse` | —       | Custom response class, see [Error Responses](/webapp/composables/response#error-responses)      |

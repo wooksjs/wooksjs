@@ -103,7 +103,7 @@ This will execute the registered CLI command with the argument "test" and log th
 -   `onError` — called when a handler throws or returns an `Error`. By default the message is printed to `stderr` and the process exits with code `1`.
 -   `onNotFound` — a regular handler invoked when no command matches; its return value is printed like any handler result. When provided, it takes precedence over `onUnknownCommand`.
 -   `onUnknownCommand` — callback for unrecognized commands. It receives the entered command segments and a `raiseError()` function that prints the standard "Unknown command" error and exits with code `1` (that is also the default behavior when neither `onNotFound` nor `onUnknownCommand` is set).
--   `router` — options for the underlying [@prostojs/router](https://github.com/prostojs/router).
+-   `router` — [router options](/webapp/routing#router-options).
 -   `cliHelp` — an existing `CliHelpRenderer` instance or options for a new one. Use `cliHelp: { name: 'my-cli' }` to set the CLI name shown in generated help output (defaults to the script filename).
 -   `logger` — custom logger, see [Logging in Wooks](/cliapp/logging).
 -   `eventOptions` — `EventContextOptions` applied to each event context (e.g. a `parent` context); see [Wooks Context](/wooks/advanced/wooks-context).
