@@ -1,3 +1,9 @@
+## [0.8.9](https://github.com/wooksjs/wooksjs/compare/v0.8.8...v0.8.9) (2026-12-02)
+
+
+### Bug Fixes
+
+* **event-ws,ws-client:** require ws ^8.23.0 (GHSA-37g9-w4hg-h9qr) ([86c58a7](https://github.com/wooksjs/wooksjs/commit/86c58a726bdaabd17ebdbce843f2eac8be8071ab))
 ## [0.8.8](https://github.com/wooksjs/wooksjs/compare/v0.8.7...v0.8.8) (2026-11-29)
 
 
