@@ -60,18 +60,27 @@ class CloseWatch {
     ctx: EventContext | undefined,
     info: THttpResponseCloseInfo,
   ): void {
-    const logFailure = (error: unknown) => {
-      ;(ctx?.logger ?? this.logger).error('Response onClose callback failed', error)
-    }
     try {
-      Promise.resolve(ctx ? run(ctx, () => cb(info)) : cb(info)).catch(logFailure)
+      const result = ctx ? run(ctx, () => cb(info)) : cb(info)
+      // a primitive (a sync callback's `undefined`) cannot reject: no promise to watch
+      if (result !== null && (typeof result === 'object' || typeof result === 'function')) {
+        Promise.resolve(result).catch((error: unknown) => this.logFailure(ctx, error))
+      }
     } catch (error) {
-      logFailure(error)
+      this.logFailure(ctx, error)
     }
+  }
+
+  private logFailure(ctx: EventContext | undefined, error: unknown): void {
+    ;(ctx?.logger ?? this.logger).error('Response onClose callback failed', error)
   }
 }
 
-const watches = new WeakMap<object, CloseWatch>()
+/** Where a response keeps its close watch: on the response itself (cheaper than a WeakMap). */
+const WATCH = Symbol('closeWatch')
+interface TWatched {
+  [WATCH]?: CloseWatch
+}
 
 /**
  * The close watch of `response`, created on its first `onClose()`. A response on a connection
@@ -80,16 +89,15 @@ const watches = new WeakMap<object, CloseWatch>()
  * dispatch is already over.
  */
 export function closeWatchOf(
-  response: object,
+  response: object & TWatched,
   res: ServerResponse,
   req: IncomingMessage,
   logger: Logger,
   captureMode: boolean,
 ): CloseWatch {
-  let watch = watches.get(response)
+  let watch = response[WATCH]
   if (!watch) {
-    watch = new CloseWatch(logger)
-    watches.set(response, watch)
+    watch = response[WATCH] = new CloseWatch(logger)
     if (!captureMode || req.socket instanceof Socket) {
       watchConnection(res, req, watch.fire)
     } else if (res.destroyed) {
@@ -106,8 +114,11 @@ export function closeWatchOf(
  * its end or cancels it (only when callbacks wait — an untracked body stays the original
  * stream); anything else is over now.
  */
-export function settleInProcessClose(response: HttpResponse, webResponse: Response): Response {
-  const watch = watches.get(response)
+export function settleInProcessClose(
+  response: HttpResponse & TWatched,
+  webResponse: Response,
+): Response {
+  const watch = response[WATCH]
   if (!watch) {
     return webResponse
   }
@@ -126,8 +137,8 @@ function isStreamBody(body: unknown): boolean {
 }
 
 /** An in-process `fetch()` failed before handing a response over. */
-export function failInProcessClose(response: object, error: unknown): void {
-  watches.get(response)?.fire({ finished: false, error: error as Error })
+export function failInProcessClose(response: object & TWatched, error: unknown): void {
+  response[WATCH]?.fire({ finished: false, error: error as Error })
 }
 
 /**

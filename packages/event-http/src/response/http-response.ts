@@ -477,9 +477,10 @@ export class HttpResponse {
         this._headers[key] = value
       }
     })
-    const setCookies = typeof fetchResponse.headers.getSetCookie === 'function'
-      ? fetchResponse.headers.getSetCookie()
-      : []
+    const setCookies =
+      typeof fetchResponse.headers.getSetCookie === 'function'
+        ? fetchResponse.headers.getSetCookie()
+        : []
     if (setCookies.length > 0) {
       this._headers['set-cookie'] = appendSetCookie(
         this._headers['set-cookie'] || undefined,
@@ -580,7 +581,9 @@ export class HttpResponse {
     this.stripRepresentationHeaders(
       original.statusCode === EHttpStatusCode.RangeNotSatisfiable ? 'content-range' : undefined,
     )
-    delete this._headers.expires
+    if ('expires' in this._headers) {
+      delete this._headers.expires
+    }
     this._headers['cache-control'] = 'no-store'
 
     if (!ctx) {
@@ -794,9 +797,11 @@ export class HttpResponse {
    * Content-Security-Policy, cookies…) stays.
    */
   private stripRepresentationHeaders(keep?: string): void {
+    const headers = this._headers
     for (const name of REPRESENTATION_HEADERS) {
-      if (name !== keep) {
-        delete this._headers[name]
+      // `in` first: deleting a missing key still takes the slow runtime path
+      if (name !== keep && name in headers) {
+        delete headers[name]
       }
     }
   }

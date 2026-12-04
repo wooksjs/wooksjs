@@ -226,6 +226,41 @@ describe('HttpResponse.onClose on a real server', () => {
     }
   })
 
+  // WHY: a primitive result skips the promise wrapping; anything else still goes through it — a
+  // plain object is ignored, a rejecting thenable (not only a native promise) is logged.
+  it('ignores primitive and plain-object results; logs rejecting thenables', async () => {
+    const logger = makeLogger()
+    const done = vi.fn()
+    const { base } = await start((a) => {
+      a.get('/results', () => {
+        const response = useResponse()
+        for (const value of [undefined, null, 0, '', false, 'text', Symbol('s'), {}, () => 1]) {
+          response.onClose(() => value)
+        }
+        response.onClose(() => ({
+          // oxlint-disable-next-line unicorn/no-thenable -- a non-native thenable on purpose
+          then: (_ok: unknown, fail: (e: Error) => void) => fail(new Error('thenable boom')),
+        }))
+        // a callable thenable is a function, not an object: it must still be watched
+        response.onClose(() =>
+          Object.assign(() => 1, {
+            // oxlint-disable-next-line unicorn/no-thenable -- a callable thenable on purpose
+            then: (_ok: unknown, fail: (e: Error) => void) => fail(new Error('callable boom')),
+          }),
+        )
+        response.onClose(done)
+        return 'ok'
+      })
+    }, logger)
+    expect(await (await fetch(`${base}/results`)).text()).toBe('ok')
+    await vi.waitFor(() => expect(logger.error).toHaveBeenCalledTimes(2))
+    expect(logger.error.mock.calls.map((c) => (c[1] as Error).message).toSorted()).toEqual([
+      'callable boom',
+      'thenable boom',
+    ])
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves no listeners behind on a keep-alive connection', async () => {
     const raws: ServerResponse[] = []
     let calls = 0
