@@ -1,3 +1,9 @@
+## [0.8.10](https://github.com/wooksjs/wooksjs/compare/v0.8.9...v0.8.10) (2026-12-04)
+
+
+### Performance Improvements
+
+* **event-http:** cheaper onClose watch and error-path header stripping ([1a643ab](https://github.com/wooksjs/wooksjs/commit/1a643ab5215f58f94a72df02bb0a8cc9a8a7a656))
 ## [0.8.9](https://github.com/wooksjs/wooksjs/compare/v0.8.8...v0.8.9) (2026-12-02)
 
 
