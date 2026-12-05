@@ -1,3 +1,9 @@
+## [0.8.11](https://github.com/wooksjs/wooksjs/compare/v0.8.10...v0.8.11) (2026-12-05)
+
+
+### Performance Improvements
+
+* **event-http:** strip representation headers with constant-name checks ([2e309a9](https://github.com/wooksjs/wooksjs/commit/2e309a9c0cf5e87fb22f998096e57284d9e3b1cd))
 ## [0.8.10](https://github.com/wooksjs/wooksjs/compare/v0.8.9...v0.8.10) (2026-12-04)
 
 
