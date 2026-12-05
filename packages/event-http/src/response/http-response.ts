@@ -40,16 +40,6 @@ const hasFetchResponse = typeof globalThis.Response === 'function'
 /** Headers that describe the bytes of a returned fetch Response — they come from it, never the buffer. */
 const BODY_BYTES_HEADERS = new Set(['content-length', 'content-encoding', 'content-range'])
 
-/** Headers that describe the representation itself — not sent with a 304. */
-const REPRESENTATION_HEADERS = new Set([
-  'content-type',
-  'content-length',
-  'content-encoding',
-  'content-language',
-  'content-range',
-  'content-md5',
-])
-
 /**
  * Status a response gets when the handler set none and there IS a body, by request method.
  * A method not listed gets `200`; a response without a body gets `204` whatever the method.
@@ -796,13 +786,27 @@ export class HttpResponse {
    * representation headers below are dropped (except `keep`); everything else (Content-Location,
    * Content-Security-Policy, cookies…) stays.
    */
-  private stripRepresentationHeaders(keep?: string): void {
+  private stripRepresentationHeaders(keep?: 'content-range'): void {
     const headers = this._headers
-    for (const name of REPRESENTATION_HEADERS) {
-      // `in` first: deleting a missing key still takes the slow runtime path
-      if (name !== keep && name in headers) {
-        delete headers[name]
-      }
+    // Names written out: constant-name `in` checks measured faster than a loop over a name set.
+    // `in` first: deleting a missing key still takes the slow runtime path.
+    if ('content-type' in headers) {
+      delete headers['content-type']
+    }
+    if ('content-length' in headers) {
+      delete headers['content-length']
+    }
+    if ('content-encoding' in headers) {
+      delete headers['content-encoding']
+    }
+    if ('content-language' in headers) {
+      delete headers['content-language']
+    }
+    if (keep !== 'content-range' && 'content-range' in headers) {
+      delete headers['content-range']
+    }
+    if ('content-md5' in headers) {
+      delete headers['content-md5']
     }
   }
 
