@@ -1,3 +1,9 @@
+## [0.8.12](https://github.com/wooksjs/wooksjs/compare/v0.8.11...v0.8.12) (2026-12-06)
+
+
+### Features
+
+* **event-wf:** @prostojs/wf 0.3.2 with HandleStateStrategy.storeKeysFor ([7d5a0b3](https://github.com/wooksjs/wooksjs/commit/7d5a0b37a844f161305ae211bc7111284ac0caa2))
 ## [0.8.11](https://github.com/wooksjs/wooksjs/compare/v0.8.10...v0.8.11) (2026-12-05)
 
 
