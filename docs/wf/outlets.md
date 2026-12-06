@@ -414,6 +414,24 @@ strategy.expiresAtFor({ ttl: 0 })         // 0: never expires
 
 `expiresAtFor({ ttl?, expiresAt? }, now?)` returns the absolute expiry (ms timestamp) that `persist()` with the same options would apply: `0` means never, `undefined` means unknown. Both built-in strategies implement it, and return `undefined` when a subclass overrides `persist()`. The method is optional on `WfStateStrategy`: when a custom strategy lacks it or it returns `undefined`, don't display or assume an expiry, and don't read it as "never". An invalid `expiresAt` throws a `TypeError`.
 
+#### Finding the record behind a link
+
+For a link your app hands out (an invitation, for example), `retrieve()` returns `null` both when the link is wrong and when it has expired. To answer the two cases differently, or to read columns your `WfStateStore` keeps next to the state, look the record up in your store yourself. Don't build the key from the handle: with `hashHandles` the store holds a hash of the handle, and records stored before hashing was turned on still use the raw handle. `strategy.storeKeysFor(handle)` returns the keys the state may live under, in the order `retrieve()` and `consume()` try them:
+
+```ts
+import { HttpError } from '@wooksjs/event-http'
+
+// `token` is the link's `wfs`: `<strategy name>.<handle>`
+const handle = token.slice(token.indexOf('.') + 1)
+const row = await wfStates.findOne({ key: { $in: strategy.storeKeysFor(handle) } }) // your store's table
+if (!row) throw new HttpError(404, 'This link is wrong or was already used')
+if (row.expiresAt && row.expiresAt < Date.now()) throw new HttpError(410, 'This link has expired')
+```
+
+Telling an expired link from an unknown one needs a store that keeps expired records until they are cleaned up, such as a SQL table swept by `cleanup()`. With `WfStateStoreMemory`, Redis `PX` or a MongoDB TTL index, an expired record may already be gone and then reads as unknown.
+
+To drop the record of a link you refuse, call `strategy.consume(handle)`: it deletes the state under whichever key holds it. `storeKeysFor()` belongs to `HandleStateStrategy`, not to the `WfStateStrategy` interface, so keep a reference to the instance you pass to the trigger.
+
 #### Security note — token replay and session stability
 
 The `wfs` token is a **workflow session credential**, not a per-step single-use token. It is minted on start, reused on every resume, and dies when the workflow finishes (or when an unexpected error burns the handle before the engine can re-persist). A pause gets a new token instead when it is delivered [out of band](#tokendelivery), after a step called [`renewStateToken()`](#renewing-the-token), or after a [strategy swap](#swapping-strategies).

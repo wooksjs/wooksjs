@@ -187,6 +187,17 @@ const strategy = new HandleStateStrategy({
 })
 ```
 
+**Record behind a link** (tell unknown → 404 from expired → 410, read your store's own columns): query your store with `strategy.storeKeysFor(rawHandle)` — the keys the state may live under, in the order `retrieve()`/`consume()` try them (the hash with `hashHandles`, then the raw handle for records stored before hashing). Never derive keys yourself from `hashWfHandle()` + the handle. Delete a refused link's state with `strategy.consume(rawHandle)`, not with `store.delete()`. `storeKeysFor()` is on `HandleStateStrategy` only (not `WfStateStrategy`): keep the instance.
+
+```ts
+const handle = token.slice(token.indexOf('.') + 1) // strip the `<strategy>.` prefix
+const row = await wfStates.findOne({ key: { $in: strategy.storeKeysFor(handle) } }) // your table
+if (!row) throw new HttpError(404, 'Unknown link')
+if (row.expiresAt && row.expiresAt < Date.now()) throw new HttpError(410, 'Link expired')
+```
+
+410 vs 404 only works with a store that keeps expired rows until cleanup (SQL + `cleanup()`). `WfStateStoreMemory`, Redis `PX`, Mongo TTL index may already have dropped the row → reads as unknown (404).
+
 ### EncapsulatedStateStrategy
 
 Encrypts state into the token itself (no server-side storage). **Stateless — `consume()` is a no-op alias for `retrieve()`, so a copy of the token remains valid for the full TTL.** The `{ handle }` hint from the engine is silently ignored: the ciphertext is a function of the (advanced) state, so the returned token differs from the consumed token on every resume that mutates state. Use only for idempotent, non-sensitive flows.
