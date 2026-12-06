@@ -491,7 +491,7 @@ Uses global `Symbol.for('wooks.core.asyncStorage')` for singleton ALS. Throws at
 [wooks] Incompatible versions of @wooksjs/event-core detected: existing v0.6.6, loading v0.7.0
 ```
 
-**Duplicate copy of the same version** (since 0.7.23) — warns at import instead of throwing:
+**Duplicate copy of the same version** — warns at import instead of throwing:
 
 ```
 [wooks] A second copy of @wooksjs/event-core v0.7.23 was loaded (first: …, now: …).
@@ -666,7 +666,7 @@ eventTypeKey    // Key for event type name (set by ctx.seed())
 | 12 | Prefer parent-linked child contexts over seeding multiple kinds into one context. Traversal is O(depth) — keep chains shallow.                                     |
 | 13 | `AsyncLocalStorage` propagates through `await`, timers, Promise chains — but `EventContext` is single-event, single-async-chain, not thread-safe.                  |
 | 14 | Global singleton ALS via `Symbol.for('wooks.core.asyncStorage')` — incompatible versions throw at import.                                                          |
-| 15 | A second copy of the **same** version warns at import (`A second copy of @wooksjs/event-core`, since 0.7.23) — slots do not cross copies. Resolve the whole runtime once: all bundled or all external. |
+| 15 | A second copy of the **same** version warns at import (`A second copy of @wooksjs/event-core`) — slots do not cross copies. Resolve the whole runtime once: all bundled or all external. |
 
 ---
 

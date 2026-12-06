@@ -92,6 +92,8 @@ wf.step('finalize', {
 })
 ```
 
+Workflow state stays with its run: `useWfState()`, `useWfFinished()`, `useWfOutlet()` and `useWfStrategy()` resolve the run the calling step belongs to. A workflow started inside another workflow's step (with `eventContext: current()`) therefore never reads or changes the enclosing run's context. A run does not change the HTTP request's route params either: after `start()` returns, `useRouteParams()` in the handler still returns the request's own params.
+
 ### Extracting User Info on First Step
 
 A common pattern: your HTTP middleware resolves the authenticated user and caches it in the event context. With `eventContext`, the workflow's child context traverses the parent chain to access cached values without re-fetching:

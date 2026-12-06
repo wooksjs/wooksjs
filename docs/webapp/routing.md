@@ -32,7 +32,7 @@ app.on('GET', '/path', () => 'ok')  // generic form
 
 ### Router options
 
-Router behavior is configured via the `router` option of `createHttpApp` (the same option exists on `createCliApp`, `createWfApp` and `new Wooks()`):
+Router behavior is configured via the `router` option of `createHttpApp` (the same option exists on `createCliApp`, `createWfApp` and `new Wooks()`). It is typed `Partial<TProstoRouterOptions>`; `wooks` exports `TProstoRouterOptions` as a type:
 
 ```js
 const app = createHttpApp({

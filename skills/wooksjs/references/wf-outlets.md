@@ -143,7 +143,7 @@ const slackOutlet: WfOutlet = {
 
 **`tokenDelivery: 'caller'` (default)** — HTTP caller is the resumer; trigger merges token into body/cookie.
 
-**`tokenDelivery: 'out-of-band'`** — outlet delivers the token through its own channel (recipient ≠ HTTP caller); trigger suppresses body merge and cookie write so the caller receives no token, AND always persists the pause under a FRESH handle (event-wf ≥ 0.8.6): on a resume the caller holds the incoming token, which can never continue the recipient's run — with a handle strategy it answers 410 `WF_EXPIRED`; with `EncapsulatedStateStrategy` it cannot be invalidated and still replays the state from BEFORE the step (can trigger more emails, never reaches the recipient's state). With `token.write: 'cookie'` the trigger also expires the caller's spent token cookie. (Before 0.8.6, an out-of-band pause reached by a resume on the same strategy delivered the caller's own token.)
+**`tokenDelivery: 'out-of-band'`** — outlet delivers the token through its own channel (recipient ≠ HTTP caller); trigger suppresses body merge and cookie write so the caller receives no token, AND always persists the pause under a FRESH handle: on a resume the caller holds the incoming token, which can never continue the recipient's run — with a handle strategy it answers 410 `WF_EXPIRED`; with `EncapsulatedStateStrategy` it cannot be invalidated and still replays the state from BEFORE the step (can trigger more emails, never reaches the recipient's state). With `token.write: 'cookie'` the trigger also expires the caller's spent token cookie.
 
 Waiting page ("check your inbox") after the resume that sent the email holds a spent token → these patterns get 410 and must change:
 
@@ -169,7 +169,7 @@ Persist workflow state between pause and resume.
 
 A `WfStateStrategy` implements three async methods: `persist(state, { ttl?, expiresAt? }, { handle? })` → token (the `handle` override is a hint to reuse an existing handle), `retrieve(token)` → state with NO invalidation and no side effects (see invariant 1), and `consume(token)` → state via atomic retrieve + invalidate. Optional pair `consumeEntry(token)` → `{ state, expiresAt }` and `persistEntry(state, { expiresAt }, { handle })` → `{ token, expiresAt }` (`0` = never, `undefined` = unknown) — `restoreOnError` needs BOTH.
 
-Expiry of a pause = the step's `expires` (absolute ms timestamp) when it returns one, else the strategy's `defaultTtl` (ms; unset / not positive and finite = never). To learn it WITHOUT persisting (show "link valid until …"), call `strategy.expiresAtFor({ ttl?, expiresAt? }, now?)` → the absolute expiry `persist()` would apply (`0` = never, `undefined` = unknown). Both built-ins implement it and expose a `defaultTtl` getter; they return `undefined` when a subclass overrides `persist()`. It is OPTIONAL on `WfStateStrategy`: missing or `undefined` → don't display or assume an expiry, and never read it as "never". Invalid `expiresAt` → `TypeError`. Needs event-wf ≥ 0.8.3 (`@prostojs/wf` 0.3.1).
+Expiry of a pause = the step's `expires` (absolute ms timestamp) when it returns one, else the strategy's `defaultTtl` (ms; unset / not positive and finite = never). To learn it WITHOUT persisting (show "link valid until …"), call `strategy.expiresAtFor({ ttl?, expiresAt? }, now?)` → the absolute expiry `persist()` would apply (`0` = never, `undefined` = unknown). Both built-ins implement it and expose a `defaultTtl` getter; they return `undefined` when a subclass overrides `persist()`. It is OPTIONAL on `WfStateStrategy`: missing or `undefined` → don't display or assume an expiry, and never read it as "never". Invalid `expiresAt` → `TypeError`.
 
 Strategies receive the RAW handle — the token minus the `<name>.` strategy prefix; they never see the prefixed token. The outlet trigger calls `strategy.consume(rawHandle)` on every resume as a brief mutex against concurrent resumes, then re-persists with `{ handle: rawHandle }` so the URL `wfs` stays stable across the entire workflow — except after a strategy swap, for an out-of-band pause, or after `renewStateToken()` (no hint → fresh handle; see trigger invariant 3). `HandleStateStrategy` honors the handle hint and reuses the same storage key. `EncapsulatedStateStrategy` ignores it (the token IS the ciphertext) and mints a fresh token on every persist anyway. See the security warning below.
 
@@ -290,7 +290,7 @@ app.step('set-password', {
 })
 ```
 
-Use it in a step that raises the privilege of whoever holds the token (password set on an emailed invite, login, MFA passed): the token the run was resumed with (email, URL, history) must stop continuing the flow; only this response gets the new one. event-wf ≥ 0.8.6.
+Use it in a step that raises the privilege of whoever holds the token (password set on an emailed invite, login, MFA passed): the token the run was resumed with (email, URL, history) must stop continuing the flow; only this response gets the new one.
 
 | # | Rule |
 |---|---|
@@ -299,7 +299,7 @@ Use it in a step that raises the privilege of whoever holds the token (password 
 | 3 | New token delivered like any pause: body `wfs` or cookie per `token.write` (out-of-band pauses are fresh anyway). |
 | 4 | No effect: `EncapsulatedStateStrategy` (every pause already gets a new token, but old tokens are NEVER invalidated — guard replays in the step with app-side state), a run that finishes in the request (nothing persisted), a start. |
 | 5 | Request fails → new-handle state discarded; with `restoreOnError` the OLD state is restored under the OLD token (retry with it); without, the old token stays spent. |
-| 6 | Throws outside a workflow run (e.g. in an HTTP handler) — as do `swapStrategy()` / `useWfStrategy().current()` (≥ 0.8.6). Every `useWfStrategy()` method acts on the innermost run around the caller: a run started inside a step (`eventContext: current()`, `mintWfToken`) has its own name, swaps and renewal — none cross into it or out of it. |
+| 6 | Throws outside a workflow run (e.g. in an HTTP handler) — as do `swapStrategy()` / `useWfStrategy().current()`. Every `useWfStrategy()` method acts on the innermost run around the caller: a run started inside a step (`eventContext: current()`, `mintWfToken`) has its own name, swaps and renewal — none cross into it or out of it. |
 | 7 | Direct `start()`/`resume()` drivers: the paused output carries `output.inputRequired.renewStateToken === true` (`WfPauseRequest` field, on a COPY of the step's outlet object) → persist under a fresh handle. A driver that re-uses handles must ALSO mint a fresh one for any pause it delivers out of band — `WfPauseRequest` has no out-of-band flag. |
 
 ### Access control (`allow` / `resumeOnly` / `startOnly` / `block`)
@@ -348,6 +348,7 @@ await wf.resume(saved, { input, strategy: { name: next } })
 - The adapter carries only the **name** (`strategy: { name }`); strategy instances live in your registry, never in workflow state.
 - `output.inputRequired.stateStrategy` (`WfPauseRequest` field) = strategy name active at pause, so the caller persists `output.state` under the right keyspace without reading EventContext.
 - `output.inputRequired.renewStateToken` (`WfPauseRequest` field) = `true` when a step called `renewStateToken()` — persist that pause under a fresh handle.
+- Both fields go on a COPY of the step's outlet object; the object the step returned is never written to.
 
 ---
 
@@ -357,7 +358,7 @@ Controls how state tokens are read from requests and written to responses. The t
 
 Fields: `read` — where to look for the token (default `['body', 'query', 'cookie']`); `write` — `'body'` (default) or `'cookie'` (httpOnly, `SameSite=Strict`, `Path=/`); `name` — token param name (default `'wfs'`).
 
-Cookie transport (≥ 0.8.6) — a token in the request wins over `wfid`, so:
+Cookie transport — a token in the request wins over `wfid`, so:
 
 | # | Rule |
 |---|---|
@@ -389,7 +390,7 @@ Every refusal is THROWN as `HttpError` (reaches moost error interceptors and `tr
 | `WF_NOT_FOUND` | 404 | `wfid` resolves to no flow, lists set, with `resolveSchemaId` | `wfid` |
 | `WF_UNKNOWN_OUTLET` | 500 | step paused on an unregistered outlet | `outlet` |
 
-Before 0.8.0 these were RETURNED as `{ error: '<message>' }` with `setStatus()`: the text is now in `message` (`error` = status text). Read `body.message ?? body.error` for both.
+The text is in `message`; `error` is the status text. Switch on `body.code`, fall back to `body.message`.
 
 ### Trigger invariants
 
@@ -397,7 +398,7 @@ Before 0.8.0 these were RETURNED as `{ error: '<message>' }` with `setStatus()`:
 | --- | --------- |
 | 1   | Resume gates, then consumes: with access lists or `beforeResume` set, `strategy.retrieve(rawHandle)` → access check on the stored `schemaId` → `beforeResume` (once) → consume (`consumeEntry()` if the strategy has `consumeEntry` + `persistEntry`, else `consume()`) → lists re-checked on the consumed state → step; with neither it consumes directly. A refused token is never consumed. A consumed handle is restored (re-persisted) only after the step returns. Custom strategies MUST implement `retrieve()` without invalidating the handle. |
 | 2   | On pause (initial or re-pause), the trigger persists state, dispatches to the outlet, and returns the outlet's `.response`. |
-| 3   | With `HandleStateStrategy` the persisted handle equals the incoming `wfs` on resume — EXCEPT (fresh handle; the incoming one is never written again → 410) on start, after `swapStrategy()` to another name (new strategy's keyspace), for an OUT-OF-BAND pause (≥ 0.8.6: the caller holds the incoming token, so the recipient must get another), and after `renewStateToken()` in the run (≥ 0.8.6); with `EncapsulatedStateStrategy` the token always changes — the ciphertext is a function of the new state. |
+| 3   | With `HandleStateStrategy` the persisted handle equals the incoming `wfs` on resume — EXCEPT (fresh handle; the incoming one is never written again → 410) on start, after `swapStrategy()` to another name (new strategy's keyspace), for an OUT-OF-BAND pause (the caller holds the incoming token, so the recipient must get another), and after `renewStateToken()` in the run; with `EncapsulatedStateStrategy` the token always changes — the ciphertext is a function of the new state. |
 | 4   | The token is merged into the response (body or cookie per `token.write`) only if the outlet declares `tokenDelivery: 'caller'` (the default for HTTP outlets). For `'out-of-band'` outlets (email, SMS, etc.) the response does NOT contain the token — the outlet delivers it through its own channel. |
 | 5   | On finish: `onFinished` callback, then `useWfFinished()`, then `{ finished: true }`. The handle is NOT re-persisted — it remains deleted from the consume call earlier in the request. |
 | 6   | For finished workflows, `useWfFinished().set({ type, value, status })` propagates `status` to the HTTP response: redirects default to 302; data responses leave the status untouched (HTTP method default) unless `status` is set explicitly. |

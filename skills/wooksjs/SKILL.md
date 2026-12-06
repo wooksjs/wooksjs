@@ -16,7 +16,7 @@ description: >-
   StepRetriableError, attachCleanup,
   outlets, swapStrategy, WF_ error codes, mintWfToken),
   @wooksjs/ws-client (createWsClient, RPC), "A second copy of
-  @wooksjs/event-core" / "Incompatible versions" warnings, 0.8 upgrade. Not for moostjs
+  @wooksjs/event-core" / "Incompatible versions" warnings. Not for moostjs
   or generic Node servers.
 ---
 
@@ -125,7 +125,6 @@ Read the reference file that matches the task. Do not load all files — only wh
 | Workflow outlets  | [wf-outlets.md](references/wf-outlets.md)         | HTTP/email delivery, state strategies, tokens (swapStrategy, renewStateToken), trigger handler, WF_ refusal codes, access lists (allow/resumeOnly/startOnly/block), around/beforeResume/beforePersist/renderEnvelope, mintWfToken |
 | Workflow advanced | [wf-advanced.md](references/wf-advanced.md)       | Parent context, spies, error handling, testing                       |
 | WS client         | [ws-client.md](references/ws-client.md)           | Browser/Node WS client, RPC, subscriptions, reconnection             |
-| Upgrading         | [upgrading.md](references/upgrading.md)           | Bumping 0.7.x → 0.8, or 0.7-era code/tests break on 0.8 (seconds durations, default statuses, trustProxy, 304/412, WF_ codes, `allow: []`) |
 
 ## Cross-cutting pointers
 

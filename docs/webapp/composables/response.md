@@ -282,7 +282,7 @@ app.get('test', () => {
 | `setCookieRaw(rawValue)` | Sets a raw `Set-Cookie` header value |
 
 ::: info Duration units
-Every duration that ends up in a header as seconds — cookie `maxAge`, `setCacheControl({ maxAge, sMaxage })`, `setAge()` — follows one rule: **a number is seconds** (`86400` = one day), **a string carries its units** (`'1d'`, `'1h 30m'`, `'1.5h'`; units `ms s m h d w M Y`). The header gets whole seconds as plain digits, rounded down and clamped to `0`–`2147483648` (RFC 9111): never a negative value or an exponent. A cookie `maxAge` of `0` or less renders `Max-Age=0`, which expires the cookie. A string that is not a duration (`'15x'`, or bare digits like `'3600'`, which need a unit) throws a `TypeError` instead of silently rendering `0`; so does a non-finite number (`NaN`, `Infinity`). Before 0.8 a number was divided by 1000 — see [Upgrading to 0.8](../../wooks/upgrading.md#durations-are-seconds). Timestamps (`expires`, `setExpires()`) are milliseconds, like `Date.now()`.
+Every duration that ends up in a header as seconds — cookie `maxAge`, `setCacheControl({ maxAge, sMaxage })`, `setAge()` — follows one rule: **a number is seconds** (`86400` = one day), **a string carries its units** (`'1d'`, `'1h 30m'`, `'1.5h'`; units `ms s m h d w M Y`). The header gets whole seconds as plain digits, rounded down and clamped to `0`–`2147483648` (RFC 9111): never a negative value or an exponent. A cookie `maxAge` of `0` or less renders `Max-Age=0`, which expires the cookie. A string that is not a duration (`'15x'`, `''`, or bare digits like `'3600'`, which need a unit) throws a `TypeError` instead of silently rendering `0`; so does a non-finite number (`NaN`, `Infinity`). Pass seconds, not milliseconds: `maxAge: 3600 * 1000` sets a duration 1000 times too long. Timestamps (`expires`, `setExpires()`) are milliseconds, like `Date.now()`.
 :::
 
 ## Status
@@ -364,7 +364,14 @@ throw new HttpError(400, { message: 'Validation failed', fields: ['name'] });
 // { statusCode: 400, message: 'Validation failed', error: 'Bad Request', fields: ['name'] }
 ```
 
-`statusCode`, `message` and `error` always come from the error itself, whatever the body object holds. The body type rejects `error` at compile time; put a machine-readable code in [`code`](#error-codes-and-params) instead.
+`statusCode`, `message` and `error` always come from the error itself, whatever the body object holds. The body type rejects `error` at compile time; put a machine-readable code in [`code`](#error-codes-and-params) instead. The same applies when you re-wrap a rendered body (`new HttpError(502, upstream.body)`, a `THttpErrorBody` or `TWooksErrorBody`): drop `error` first.
+
+```ts
+const { error: _error, ...rest } = upstream.body
+throw new HttpError(502, rest)
+```
+
+After an `e instanceof HttpError` check, `e.body.statusCode`, `message` and `error` stay typed (also for a body type with an index signature), so no cast is needed.
 
 ### Error codes and params
 
@@ -392,7 +399,7 @@ const app = createHttpApp({
 });
 ```
 
-Every response that goes through the error path — thrown or returned errors, the router's `404`, the automatic `412` — is made uncacheable: `Cache-Control` and `Expires` set before the failure are dropped and `Cache-Control: no-store` is sent, so a cache never stores a failure (RFC 9111). To send a deliberately cacheable error response, build it yourself: `setStatus(404)` plus a body and your cache headers.
+Every response that goes through the error path — thrown or returned errors, the router's `404`, the automatic `412` — is made uncacheable: `Cache-Control`, `Expires` and the representation headers (`Content-Type`, `Content-Encoding`, …) set before the failure are dropped and `Cache-Control: no-store` is sent, so a cache never stores a failure (RFC 9111). To send a deliberately cacheable error response, build it yourself: `setStatus(404)` plus a body and your cache headers.
 
 The hook must be synchronous and return a plain object with a numeric `statusCode` and a string `message`. Anything else (`undefined`, a Promise, an array, a wrong field type) is logged and the original body is sent. If the hook throws, the same happens. The status never changes: it is the error's own, whatever `statusCode` the hook returns. An error response always goes out; even a custom `renderError` that throws falls back to a plain JSON body.
 

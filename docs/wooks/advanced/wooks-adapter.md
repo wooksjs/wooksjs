@@ -177,7 +177,7 @@ clearGlobalWooks() // next getGlobalWooks() creates a fresh instance
 
 ### Two Apps on the Global Router
 
-Several apps created without a `Wooks` instance in one process register their routes into this one router. In tests that means several apps in one test file, or test files that share a worker (vitest `isolate: false`). A route two apps register keeps both handlers, and the app that registered it first serves it: the other app's handler only runs after it (for HTTP, when the first one throws). Since 0.8.7 an app created without a `Wooks` instance logs a warning, once, the first time it registers a route another app on that router already has:
+Several apps created without a `Wooks` instance in one process register their routes into this one router. In tests that means several apps in one test file, or test files that share a worker (vitest `isolate: false`). A route two apps register keeps both handlers, and the app that registered it first serves it: the other app's handler only runs after it (for HTTP, when the first one throws). An app created without a `Wooks` instance logs a warning, once, the first time it registers a route another app on that router already has:
 
 ```
 Route "GET /users/:id" is already registered by another app on the shared router: the first registration serves it, … Other routes this app shares with another app are not listed (logged once per app). …

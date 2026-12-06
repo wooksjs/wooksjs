@@ -126,4 +126,4 @@ const { ip, protocol, host } = resolveForwarded(req, trust, 'x-forwarded')
 - **Don't** use `getIpList()` for decisions. It returns the raw, unvalidated header values.
 - **Don't** build URLs from `host()` without checking it against your hostnames.
 - **Do** lock the load balancer to the CDN when a CDN sits in front, so clients cannot skip it.
-- **Don't** keep using `getIp({ trustProxy })`, with either value. It is deprecated and logs a warning once: `true` now means "trust one hop", `false` returns the socket peer.
+- **Don't** use `getIp({ trustProxy })`, with either value. It is deprecated and logs a warning once: `true` means "trust one hop", `false` returns the socket peer.

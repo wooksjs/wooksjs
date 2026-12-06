@@ -84,7 +84,7 @@ The `AsyncLocalStorage` behind `current()` is a process-wide singleton, register
 [wooks] Incompatible versions of @wooksjs/event-core detected: existing v0.6.6, loading v0.7.0
 ```
 
-Loading a **second copy of the same version** is survivable — both copies share the storage — but it is almost never intentional, so since `0.7.23` it warns:
+Loading a **second copy of the same version** is survivable — both copies share the storage — but it is almost never intentional, so it warns:
 
 ```
 [wooks] A second copy of @wooksjs/event-core v0.7.23 was loaded (first: …, now: …).

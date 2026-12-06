@@ -129,7 +129,7 @@ response.setPragmaNoCache()                   // Pragma: no-cache
 | 2 | A string carries units: `'90s'`, `'1h 30m'`, `'1.5h'` (`ms s m h d w M Y`). Unparseable (`'15x'`, `''`) or non-finite numbers throw `TypeError`. |
 | 3 | Rendered as plain digits: whole seconds, rounded down, clamped to `0`–`2147483648` (never an exponent or sign). Cookie `maxAge <= 0` → `Max-Age=0` (expires the cookie). Bare digit strings (`'3600'`) throw — use a number or add a unit. |
 | 4 | Timestamps are milliseconds: cookie `expires` number, `setExpires(number)`. |
-| 5 | Before 0.8.0 a number was divided by 1000 (`maxAge: 86400` → `max-age=86.4`). Remove any `*1000` workaround when upgrading. |
+| 5 | The number goes out as is, never divided by 1000: `maxAge: 86400` → `max-age=86400`. A millisecond value (`3600 * 1000`) sets a duration 1000× too long. |
 
 ---
 
@@ -288,10 +288,10 @@ throw new HttpError(422, { message: 'Too short', code: 'MIN_LENGTH', params: { m
 
 | # | Rule |
 |---|---|
-| 1 | Object body needs `message`; `code` (UPPER_SNAKE) and `params` are optional and pass through. Extra fields are inferred into `error.body`'s type. After `e instanceof HttpError` (body type `any`) or with an index-signature body, `body.statusCode` / `message` / `error` stay typed (since 0.8.5) — no `(e as HttpError).body` cast needed. |
-| 2 | `statusCode`, `message`, `error` (status text) always come from the error, never from the body object. Passing `error` in the body is a compile error (`error?: never`); use `code`. |
+| 1 | Object body needs `message`; `code` (UPPER_SNAKE) and `params` are optional and pass through. Extra fields are inferred into `error.body`'s type. After `e instanceof HttpError` (body type `any`) or with an index-signature body, `body.statusCode` / `message` / `error` stay typed — no `(e as HttpError).body` cast needed. |
+| 2 | `statusCode`, `message`, `error` (status text) always come from the error, never from the body object. Passing `error` in the body is a compile error (`error?: never`); use `code`. Re-wrapping a rendered body (`new HttpError(502, upstream.body)`, `THttpErrorBody` / `TWooksErrorBody`) is rejected too: `const { error: _e, ...rest } = upstream.body; throw new HttpError(502, rest)`. |
 | 3 | `createHttpApp({ transformErrorBody: (body, error, ctx) => body })` sees EVERY rendered error: thrown/returned `HttpError`, other errors (as 500), router 404. Use it to translate `message` from `code` + `params` (with `useLocale()`). Must return synchronously a plain object with numeric `statusCode` + string `message`; anything else (undefined, Promise, array…) or a throw → logged, original body sent. Status is ALWAYS the error's own. A throwing `renderError` falls back to plain JSON — a response always goes out. |
-| 3a | Every error-path response (thrown/returned errors, router 404, automatic 412, serveFile 412/416) is NEVER storable: `Cache-Control`/`Expires` set before the failure are dropped, `Cache-Control: no-store` sent. A deliberately cacheable failure = `setStatus(4xx)` + body + your cache headers (untouched). |
+| 3a | Every error-path response (thrown/returned errors, router 404, automatic 412, serveFile 412/416) is NEVER storable: `Cache-Control`/`Expires` and representation headers (`Content-Type`, `Content-Encoding`, …) set before the failure are dropped, `Cache-Control: no-store` sent. A deliberately cacheable failure = `setStatus(4xx)` + body + your cache headers (untouched). |
 | 4 | Keep `message` in the default language — it is the fallback for clients ignoring `code`. |
 
 `HttpError` skips stack trace capture (performance optimization for expected control-flow errors).
@@ -339,8 +339,6 @@ Returned `Readable`s and fetch `Response` bodies are piped with backpressure (`s
 |---|---|
 | client disconnects | source destroyed / fetch body cancelled — release producer resources (cursors, timers) in the stream's `destroy`/`close` |
 | source errors mid-body | connection aborted, error logged — the client sees a failed read, never a truncated body that looks complete |
-
-Before 0.7.25: a stream returned after the request body was read (`rawBody()`/`useBody()`) was never destroyed on disconnect and kept producing; a fetch body kept being drained; a source error ended the response normally.
 
 ### Server-Sent Events
 

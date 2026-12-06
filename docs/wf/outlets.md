@@ -162,7 +162,7 @@ const emailOutlet = createEmailOutlet(async ({ target, template, context, token 
 })
 ```
 
-The emailed `token` is always a new one, and the page whose request sent the email cannot continue the run (410). So a "Resend" button on the waiting page, polling the run from it, or typing an emailed code into it does not work. See [What the waiting page can no longer do](#what-the-waiting-page-can-no-longer-do) for what to do instead.
+The emailed `token` is always a new one, and the page whose request sent the email cannot continue the run (410). So a "Resend" button on the waiting page, polling the run from it, or typing an emailed code into it does not work. See [What the waiting page cannot do](#what-the-waiting-page-cannot-do) for what to do instead.
 
 ### Custom Outlets
 
@@ -190,7 +190,7 @@ Declares how the resumption token reaches the resumer. This is a **security-crit
 
 Built-in outlets: `createHttpOutlet()` declares `'caller'`; `createEmailOutlet()` declares `'out-of-band'`. Any custom outlet whose resumer is a different principal than the HTTP caller MUST declare `'out-of-band'`.
 
-An out-of-band pause always gets a **new** token, even when the trigger would otherwise re-use the incoming one. Requires `@wooksjs/event-wf` 0.8.6 or later. Before that version, an out-of-band pause reached by a resume on the same strategy delivered the caller's own token.
+An out-of-band pause always gets a **new** token, even when the trigger would otherwise re-use the incoming one, so the caller's own token never reaches the recipient.
 
 Take an admin who fills an invitation form and submits it with their own `wfs`, so the run pauses on the email outlet. The invitee gets a fresh token, and the admin cannot continue the invitee's run:
 
@@ -198,9 +198,9 @@ Take an admin who fills an invitation form and submits it with their own `wfs`, 
 - With `EncapsulatedStateStrategy`, the admin's token cannot be invalidated. It still replays the state from before the submit, so it can send more emails, but it never reaches the invitee's state.
 - With `token.write: 'cookie'`, the trigger also expires the admin's token cookie, so that browser can start a new run (see [Token Configuration](#token-configuration)).
 
-##### What the waiting page can no longer do
+##### What the waiting page cannot do
 
-After the resume that sends the email, the page that made the request holds a spent token. Flows that relied on that page continuing the run now get 410:
+After the resume that sends the email, the page that made the request holds a spent token. Anything that tries to continue the run from that page gets 410:
 
 - A **Resend** button on the "check your inbox" page that resumes the same run. Start a new run instead. The earlier link stays valid until it expires, unless your app records the token it sent and revokes it with `strategy.consume(handle)` (the part after the first `.`).
 - **Polling** the run for completion from the waiting page. Poll your own app state instead, for example a record the last step writes.
@@ -310,6 +310,16 @@ if (output.inputRequired) {
 
 The adapter carries only the strategy *name* — the strategy instances live in
 your trigger registry (or your own resume driver), never in the workflow state.
+`output.inputRequired` is then a copy that carries `stateStrategy` (and
+[`renewStateToken`](#renewing-the-token)); the outlet object your step returned
+is left unchanged.
+
+`swapStrategy()` and `useWfStrategy().current()` throw outside a workflow run
+(in an HTTP handler, for example). `current()` also throws inside a run that has
+no strategy name: a `start()` without the `strategy` option. A run started inside
+a step (with `eventContext: current()`, or `mintWfToken()`) keeps its own
+strategy name, swaps and renewals, and none of them cross into the enclosing run.
+Pass `strategy` to a nested `start()` whose steps read `current()`.
 
 ### Renewing the token
 
@@ -319,7 +329,7 @@ is wrong for a step that raises the privilege of whoever holds the token. For
 example, once a user has set a password on an invitation delivered by email,
 the emailed link must no longer continue the flow. Only the client that got
 this response should. Call `renewStateToken()` in that step. It works like
-rotating a session id after login. Requires `@wooksjs/event-wf` 0.8.6 or later.
+rotating a session id after login.
 
 ```ts
 import { outletHttp, renewStateToken, useWfState } from '@wooksjs/event-wf'
@@ -393,7 +403,7 @@ const strategy = new EncapsulatedStateStrategy({
 
 `defaultTtl` (ms) is how long a paused state stays resumable; leave it out (or pass a value that is not positive and finite) for states that never expire. A step that pauses with `expires` (an absolute ms timestamp) sets that pause's expiry instead of `defaultTtl`. For a [minted token](#minting-a-token-without-a-request), `mintWfToken()` returns the applied `expiresAt`.
 
-To know the expiry before anything is persisted (to print "this link is valid until …" or store it next to an invite record), ask the strategy. Requires `@wooksjs/event-wf` 0.8.3 or later (`@prostojs/wf` 0.3.1):
+To know the expiry before anything is persisted (to print "this link is valid until …" or store it next to an invite record), ask the strategy:
 
 ```ts
 strategy.defaultTtl                       // 60_000, as configured
@@ -441,7 +451,7 @@ The trigger **throws** every refusal as an `HttpError`, so app error handlers (m
 | `WF_NOT_FOUND` | 404 | with an access list set, `wfid` resolves to no flow | `wfid` |
 | `WF_UNKNOWN_OUTLET` | 500 | a step paused on an outlet the trigger does not have | `outlet` |
 
-The table is exported as `WF_TRIGGER_ERRORS` (`code → { status, message }`) for building translation catalogs. The English `message` is unchanged from earlier versions; it moved from the body's `error` field to `message` (`error` is now the status text, as for every `HttpError`). Clients that read `body.message ?? body.error` work with both.
+The table is exported as `WF_TRIGGER_ERRORS` (`code → { status, message }`) for building translation catalogs. The English text is in `message`; `error` is the status text, as for every `HttpError`. Clients can switch on `code` and fall back to `message`.
 
 A flow that fails without asking for input (a non-retriable step error is thrown, not returned) is not a refusal: it propagates as the step's own error.
 
@@ -505,7 +515,7 @@ A restore puts back the state from before the resumed run, so every step of that
 - `'body'` (default) — merges the token into the JSON response body
 - `'cookie'` — sets an httpOnly cookie (`SameSite=Strict`, `Path=/`)
 
-A token in the request wins over `wfid`: a request that carries a live token resumes that run. With `'cookie'`, the browser keeps sending its cookie, so the trigger makes sure a dead cookie never blocks a start. Requires `@wooksjs/event-wf` 0.8.6 or later.
+A token in the request wins over `wfid`: a request that carries a live token resumes that run. With `'cookie'`, the browser keeps sending its cookie, so the trigger makes sure a dead cookie never blocks a start.
 
 - **Spent by this request:** when a resume finishes the run, or pauses it [out of band](#tokendelivery), and the whole request succeeded, the trigger expires the cookie if it holds exactly the resumed token.
 - **Dead on a start:** a request that carries `wfid` and whose token came **only** from the cookie ignores that token when it is refused as gone or malformed (`WF_EXPIRED` / `WF_INVALID_TOKEN`). The request runs as the start it asked for, with the start's own access checks. Its response sets the new token on an in-band pause, like any start. A token sent in the body or query is never ignored.
@@ -843,4 +853,4 @@ http.listen(3000)
 
 The link click is a `GET` with no body, so no input reaches the workflow — that's why `send-verification` uses a context flag (persisted with the paused state) rather than input to detect the resume.
 
-The page that submitted the email is done with this run. A "Resend" button there should start a new signup run (`{ wfid: "signup" }`), not resume this one: its `<token>` answers 410. See [What the waiting page can no longer do](#what-the-waiting-page-can-no-longer-do).
+The page that submitted the email is done with this run. A "Resend" button there should start a new signup run (`{ wfid: "signup" }`), not resume this one: its `<token>` answers 410. See [What the waiting page cannot do](#what-the-waiting-page-cannot-do).
