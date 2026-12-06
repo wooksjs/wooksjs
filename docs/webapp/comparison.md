@@ -46,29 +46,29 @@ All four frameworks support parametric routes. The differences are in edge cases
 
 ### Router Performance
 
-In a [pure router benchmark](https://github.com/prostojs/router-benchmark) at 22 routes (ops/ms, higher is better):
+In a [pure router benchmark](https://github.com/prostojs/router-benchmark) at 22 routes (ops/ms, higher is better; indicative estimate, single round on a laptop, Node.js 26.14, 2026-12-06):
 
 | Route type | @prostojs/router | rou3 (compiled) | rou3 | Hono RegExpRouter | find-my-way | Express |
 |---|---:|---:|---:|---:|---:|---:|
-| Short routes | 41,838 | **142,365** | 56,232 | 50,887 | 34,643 | 2,295 |
-| Long routes | 9,446 | **38,823** | 6,555 | 9,157 | 11,262 | 1,107 |
-| Mixed routes | 29,905 | **56,319** | 30,250 | 53,178 | 27,079 | 2,243 |
+| Short routes | 40,509 | **124,591** | 58,559 | 51,900 | 35,096 | 2,427 |
+| Long routes | 8,993 | **39,850** | 6,592 | 8,867 | 10,625 | 1,129 |
+| Mixed routes | 27,386 | **58,348** | 31,590 | 47,972 | 27,730 | 2,112 |
 
-rou3's compiled mode (`compileRouter()`) is the fastest on every route shape. `@prostojs/router` is mid-pack: ahead of find-my-way on short routes, behind it on long (deep, parametric) routes, level with rou3 and ahead of find-my-way on mixed routes. As route tables grow to 200 routes, find-my-way and compiled rou3 lose the least throughput, and Hono's router loses the most — see the [scaling results](/benchmarks/router#scaling).
+rou3's compiled mode (`compileRouter()`) is the fastest on every route shape. `@prostojs/router` is mid-pack: ahead of find-my-way on short routes, behind it on long (deep, parametric) routes and level with it on mixed routes. As route tables grow to 200 routes, find-my-way loses the least throughput overall and Hono's router the most — see the [scaling results](/benchmarks/router#scaling).
 
 ### HTTP Framework Throughput
 
-In a [full HTTP lifecycle benchmark](https://github.com/prostojs/router-benchmark) with 22 routes, authentication, cookies, and body parsing (traffic-mix req/s = weighted harmonic mean over 20 tests; indicative estimate, single round on a laptop):
+In a [full HTTP lifecycle benchmark](https://github.com/prostojs/router-benchmark) with 22 routes, authentication, cookies, and body parsing (traffic-mix req/s = weighted harmonic mean over 20 tests; indicative estimate on a laptop, median of 3 rounds, Node.js 26.14, 2026-12-06):
 
 | Framework | Traffic-mix req/s | Relative |
 |---|---:|---|
-| **Fastify** | **116,447** | **fastest** |
-| Wooks | 113,670 | 1.02x slower |
-| Hono | 95,579 | 1.22x slower |
-| h3 | 84,600 | 1.38x slower |
-| Express | 59,065 | 1.97x slower |
+| **Fastify** | **131,034** | **fastest** |
+| Wooks | 128,172 | 1.02x slower |
+| Hono | 107,889 | 1.21x slower |
+| h3 | 96,037 | 1.36x slower |
+| Express | 66,498 | 1.97x slower |
 
-Wooks has the highest throughput on cookie-authenticated GET routes (the largest share of browser traffic), 6–12% ahead of Fastify, helped by lazy cookie parsing. Fastify is ahead on most other tests; overall the two are 2% apart, within the noise of a single-round run. Wooks is behind Fastify on auth failures, 404s and login; on a large (~25 KB) JSON body all five frameworks are within 13% of each other. Every framework in the benchmark checks auth before parsing the body, so none of them parses the body of an unauthorized request.
+Wooks has the highest throughput on all three cookie-authenticated GET routes (the largest share of browser traffic), 7–11% ahead of Fastify, helped by lazy cookie parsing. Fastify is ahead on the other tests except the large (~25 KB) JSON body, where all five frameworks are within 8% of each other; overall Fastify is 2% ahead of Wooks. Wooks is behind Fastify and Hono on auth failures and 404s. Every framework in the benchmark checks auth before parsing the body, so none of them parses the body of an unauthorized request.
 
 See the full benchmark analysis with charts: [Router benchmarks](/benchmarks/router) and [HTTP framework benchmarks](/benchmarks/wooks-http).
 

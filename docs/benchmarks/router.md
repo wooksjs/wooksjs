@@ -1,5 +1,5 @@
 <script setup>
-// Source data (generated 2026-10-19; values = per-test median, op/ms, rounded):
+// Source data (generated 2026-12-06; values = per-test median, op/ms, rounded):
 //   https://raw.githubusercontent.com/prostojs/router-benchmark/refs/heads/main/packages/router-benchmark/results/results.json
 //     variants.<short|long|mixed>.summary[router]           → summary consts
 //     variants.long.perTest[test][router].median             → longDetailed
@@ -10,126 +10,126 @@
 
 const routerByType = {
   'Short routes': {
-    'ProstoRouter': 41838,
-    'Rou3 (compiled)': 142365,
-    'Hono (RegExpRouter)': 50887,
-    'Rou3': 56232,
-    'FindMyWay': 34643,
-    'Express': 2295,
+    'ProstoRouter': 40509,
+    'Rou3 (compiled)': 124591,
+    'Hono (RegExpRouter)': 51900,
+    'Rou3': 58559,
+    'FindMyWay': 35096,
+    'Express': 2427,
   },
   'Long routes': {
-    'ProstoRouter': 9446,
-    'Rou3 (compiled)': 38823,
-    'Hono (RegExpRouter)': 9157,
-    'Rou3': 6555,
-    'FindMyWay': 11262,
-    'Express': 1107,
+    'ProstoRouter': 8993,
+    'Rou3 (compiled)': 39850,
+    'Hono (RegExpRouter)': 8867,
+    'Rou3': 6592,
+    'FindMyWay': 10625,
+    'Express': 1129,
   },
   'Mixed routes': {
-    'ProstoRouter': 29905,
-    'Rou3 (compiled)': 56319,
-    'Hono (RegExpRouter)': 53178,
-    'Rou3': 30250,
-    'FindMyWay': 27079,
-    'Express': 2243,
+    'ProstoRouter': 27386,
+    'Rou3 (compiled)': 58348,
+    'Hono (RegExpRouter)': 47972,
+    'Rou3': 31590,
+    'FindMyWay': 27730,
+    'Express': 2112,
   },
 }
 
 // ── Individual summary bars ────────────────────────────────────────
 
 const summaryShort = {
-  'Rou3 (compiled)': 142365,
-  'Rou3': 56232,
-  'Hono (RegExpRouter)': 50887,
-  'ProstoRouter': 41838,
-  'FindMyWay': 34643,
-  'Express': 2295,
+  'Rou3 (compiled)': 124591,
+  'Rou3': 58559,
+  'Hono (RegExpRouter)': 51900,
+  'ProstoRouter': 40509,
+  'FindMyWay': 35096,
+  'Express': 2427,
 }
 
 const summaryLong = {
-  'Rou3 (compiled)': 38823,
-  'FindMyWay': 11262,
-  'ProstoRouter': 9446,
-  'Hono (RegExpRouter)': 9157,
-  'Rou3': 6555,
-  'Express': 1107,
+  'Rou3 (compiled)': 39850,
+  'FindMyWay': 10625,
+  'ProstoRouter': 8993,
+  'Hono (RegExpRouter)': 8867,
+  'Rou3': 6592,
+  'Express': 1129,
 }
 
 const summaryMixed = {
-  'Rou3 (compiled)': 56319,
-  'Hono (RegExpRouter)': 53178,
-  'Rou3': 30250,
-  'ProstoRouter': 29905,
-  'FindMyWay': 27079,
-  'Express': 2243,
+  'Rou3 (compiled)': 58348,
+  'Hono (RegExpRouter)': 47972,
+  'Rou3': 31590,
+  'FindMyWay': 27730,
+  'ProstoRouter': 27386,
+  'Express': 2112,
 }
 
 // ── Long route breakdown ───────────────────────────────────────────
 
 const longDetailed = {
   'Short static': {
-    'ProstoRouter': 60102,
-    'Rou3 (compiled)': 153256,
-    'Hono (RegExpRouter)': 56801,
-    'Rou3': 250813,
-    'FindMyWay': 41564,
-    'Express': 4113,
+    'ProstoRouter': 57823,
+    'Rou3 (compiled)': 149428,
+    'Hono (RegExpRouter)': 53313,
+    'Rou3': 232486,
+    'FindMyWay': 41080,
+    'Express': 3968,
   },
   'Long static': {
-    'ProstoRouter': 44433,
-    'Rou3 (compiled)': 146620,
-    'Hono (RegExpRouter)': 57156,
-    'Rou3': 96301,
-    'FindMyWay': 13970,
-    'Express': 1978,
+    'ProstoRouter': 44513,
+    'Rou3 (compiled)': 142906,
+    'Hono (RegExpRouter)': 55540,
+    'Rou3': 90962,
+    'FindMyWay': 13861,
+    'Express': 1864,
   },
   'Single param': {
-    'ProstoRouter': 11313,
-    'Rou3 (compiled)': 35944,
-    'Hono (RegExpRouter)': 8515,
-    'Rou3': 9563,
-    'FindMyWay': 14704,
-    'Express': 1902,
+    'ProstoRouter': 11257,
+    'Rou3 (compiled)': 36421,
+    'Hono (RegExpRouter)': 8434,
+    'Rou3': 9449,
+    'FindMyWay': 14145,
+    'Express': 1867,
   },
   'Two params': {
-    'ProstoRouter': 8958,
-    'Rou3 (compiled)': 32441,
-    'Hono (RegExpRouter)': 6959,
-    'Rou3': 7684,
-    'FindMyWay': 9437,
-    'Express': 1138,
+    'ProstoRouter': 9013,
+    'Rou3 (compiled)': 33427,
+    'Hono (RegExpRouter)': 7058,
+    'Rou3': 7742,
+    'FindMyWay': 9283,
+    'Express': 1148,
   },
   'Four params': {
-    'ProstoRouter': 6381,
-    'Rou3 (compiled)': 29057,
-    'Hono (RegExpRouter)': 5280,
-    'Rou3': 4503,
-    'FindMyWay': 7069,
+    'ProstoRouter': 6405,
+    'Rou3 (compiled)': 29676,
+    'Hono (RegExpRouter)': 5348,
+    'Rou3': 4508,
+    'FindMyWay': 6966,
     'Express': 781,
   },
   'Wildcard': {
-    'ProstoRouter': 10059,
-    'Rou3 (compiled)': 30277,
-    'Hono (RegExpRouter)': 12996,
-    'Rou3': 6204,
-    'FindMyWay': 22135,
-    'Express': 1325,
+    'ProstoRouter': 10304,
+    'Rou3 (compiled)': 27855,
+    'Hono (RegExpRouter)': 12973,
+    'Rou3': 6057,
+    'FindMyWay': 21245,
+    'Express': 1278,
   },
   'POST with params': {
-    'ProstoRouter': 7877,
-    'Rou3 (compiled)': 31757,
-    'Hono (RegExpRouter)': 7998,
-    'Rou3': 5691,
-    'FindMyWay': 8542,
-    'Express': 741,
+    'ProstoRouter': 7439,
+    'Rou3 (compiled)': 32297,
+    'Hono (RegExpRouter)': 8394,
+    'Rou3': 5714,
+    'FindMyWay': 8853,
+    'Express': 763,
   },
   '404 not found': {
-    'ProstoRouter': 13409,
-    'Rou3 (compiled)': 44931,
-    'Hono (RegExpRouter)': 43250,
-    'Rou3': 10112,
-    'FindMyWay': 30177,
-    'Express': 1756,
+    'ProstoRouter': 12274,
+    'Rou3 (compiled)': 47604,
+    'Hono (RegExpRouter)': 42032,
+    'Rou3': 10098,
+    'FindMyWay': 28629,
+    'Express': 1688,
   },
 }
 
@@ -138,32 +138,32 @@ const longDetailed = {
 // per point (`points[n].backend`); it is split into two series here.
 
 const scalingShort = {
-  'ProstoRouter': { '22': 43455, '50': 14331, '100': 13527, '200': 12312 },
-  'Rou3 (compiled)': { '22': 140539, '50': 39571, '100': 38955, '200': 38061 },
-  'Hono (RegExpRouter)': { '22': 54905, '50': 14016, '100': 11111, '200': 7034 },
-  'Rou3': { '22': 55082, '50': 19211, '100': 18595, '200': 14864 },
-  'FindMyWay': { '22': 35071, '50': 20288, '100': 19139, '200': 15391 },
-  'Express': { '22': 2332, '50': 983, '100': 607, '200': 281 },
+  'ProstoRouter': { '22': 41398, '50': 14047, '100': 13979, '200': 12741 },
+  'Rou3 (compiled)': { '22': 129718, '50': 40787, '100': 40553, '200': 38502 },
+  'Hono (RegExpRouter)': { '22': 51999, '50': 14066, '100': 10734, '200': 6957 },
+  'Rou3': { '22': 55209, '50': 17843, '100': 17399, '200': 14083 },
+  'FindMyWay': { '22': 35512, '50': 19975, '100': 19267, '200': 15287 },
+  'Express': { '22': 2316, '50': 1006, '100': 667, '200': 319 },
 }
 
 const scalingLong = {
-  'ProstoRouter': { '22': 9303, '50': 8148, '100': 6475, '200': 5048 },
-  'Rou3 (compiled)': { '22': 36923, '50': 29845, '100': 30456, '200': 30928 },
-  'Hono (RegExpRouter)': { '22': 8704, '50': 7580 },
-  'Hono (TrieRouter)': { '100': 4465, '200': 4479 },
-  'Rou3': { '22': 6857, '50': 6748, '100': 6649, '200': 6685 },
-  'FindMyWay': { '22': 10862, '50': 10638, '100': 10490, '200': 10505 },
-  'Express': { '22': 1110, '50': 1047, '100': 929, '200': 705 },
+  'ProstoRouter': { '22': 8925, '50': 8010, '100': 6713, '200': 5248 },
+  'Rou3 (compiled)': { '22': 36827, '50': 29551, '100': 31588, '200': 31501 },
+  'Hono (RegExpRouter)': { '22': 8875, '50': 7651 },
+  'Hono (TrieRouter)': { '100': 4106, '200': 4035 },
+  'Rou3': { '22': 4103, '50': 6254, '100': 6251, '200': 6397 },
+  'FindMyWay': { '22': 10709, '50': 10796, '100': 10166, '200': 10517 },
+  'Express': { '22': 1123, '50': 1054, '100': 913, '200': 722 },
 }
 
 const scalingMixed = {
-  'ProstoRouter': { '20': 28981, '48': 10864, '98': 8935, '198': 9335 },
-  'Rou3 (compiled)': { '20': 56597, '48': 40181, '98': 36171, '198': 36727 },
-  'Hono (RegExpRouter)': { '20': 53689, '48': 15047, '98': 7783 },
-  'Hono (TrieRouter)': { '198': 4115 },
-  'Rou3': { '20': 30311, '48': 15324, '98': 12002, '198': 10268 },
-  'FindMyWay': { '20': 28167, '48': 15403, '98': 14580, '198': 14201 },
-  'Express': { '20': 2265, '48': 1005, '98': 595, '198': 288 },
+  'ProstoRouter': { '20': 27361, '48': 11605, '98': 9351, '198': 8712 },
+  'Rou3 (compiled)': { '20': 55030, '48': 40703, '98': 36728, '198': 37277 },
+  'Hono (RegExpRouter)': { '20': 49897, '48': 15518, '98': 7827 },
+  'Hono (TrieRouter)': { '198': 4219 },
+  'Rou3': { '20': 28304, '48': 14259, '98': 11789, '198': 10574 },
+  'FindMyWay': { '20': 28802, '48': 15508, '98': 14563, '198': 14229 },
+  'Express': { '20': 2146, '48': 1003, '98': 604, '198': 290 },
 }
 
 </script>
@@ -194,7 +194,7 @@ The tests cover three route shapes: **short** paths (2–5 segments), **long** p
 Results are in **operations per millisecond** — higher is better.
 
 ::: info Indicative estimate
-Single round on a laptop: Apple M4 MacBook Air (fanless), Node.js 24.22, 1 round × 5 samples per test. Treat differences of a few percent as noise.
+Single round on a laptop, run on 2026-12-06: Apple M4 MacBook Air (fanless), Node.js 26.14, 1 round × 5 samples per test. Treat differences of a few percent as noise.
 :::
 
 ## Overview by Route Type
@@ -204,7 +204,7 @@ Single round on a laptop: Apple M4 MacBook Air (fanless), Node.js 24.22, 1 round
 </ClientOnly>
 
 ::: tip Key takeaway
-**Compiled rou3** is the fastest router on every route shape. **ProstoRouter** is mid-pack: 4th on short routes, 3rd on long routes (behind find-my-way) and 4th on mixed routes, well ahead of Express everywhere.
+**Compiled rou3** is the fastest router on every route shape. **ProstoRouter** is mid-pack: 4th on short routes, 3rd on long routes (behind find-my-way) and 5th on mixed routes (level with find-my-way), well ahead of Express everywhere.
 :::
 
 ### Short Routes (22 routes)
@@ -215,7 +215,7 @@ Typical REST APIs with 2–5 segment paths.
   <BenchmarkBars :data="summaryShort" unit="ops/ms" title="Short routes — all tests combined" />
 </ClientOnly>
 
-Compiled rou3 is 2.5x ahead of the next router. Plain rou3 is second and Hono's RegExpRouter third; ProstoRouter is 3.4x behind the leader, ahead of find-my-way.
+Compiled rou3 is 2.1x ahead of the next router. Plain rou3 is second and Hono's RegExpRouter third; ProstoRouter is 3.1x behind the leader, 15% ahead of find-my-way.
 
 ### Long Routes (22 routes)
 
@@ -225,7 +225,7 @@ Deep, nested paths with shared prefixes and multiple parameters, such as `/api/v
   <BenchmarkBars :data="summaryLong" unit="ops/ms" title="Long routes — all tests combined" />
 </ClientOnly>
 
-Compiled rou3 leads by 3.4x. find-my-way is second, 19% ahead of ProstoRouter; Hono (level with ProstoRouter) and plain rou3 follow.
+Compiled rou3 leads by 3.8x. find-my-way is second, 18% ahead of ProstoRouter; Hono (level with ProstoRouter) and plain rou3 follow.
 
 ### Mixed Routes (20 routes)
 
@@ -235,7 +235,7 @@ Compiled rou3 leads by 3.4x. find-my-way is second, 19% ahead of ProstoRouter; H
   <BenchmarkBars :data="summaryMixed" unit="ops/ms" title="Mixed routes — all tests combined" />
 </ClientOnly>
 
-Compiled rou3 and Hono's RegExpRouter are close at the top. ProstoRouter and plain rou3 are level, about 1.9x behind; find-my-way is about 10% behind them.
+Compiled rou3 leads, 1.2x ahead of Hono's RegExpRouter. Plain rou3 is third; find-my-way and ProstoRouter are level (1% apart), about 2.1x behind the leader.
 
 ## Long Route Breakdown
 
@@ -245,9 +245,9 @@ A closer look at individual long-route test patterns:
   <BenchmarkChart :data="longDetailed" mode="stacked" unit="ops/ms" title="Long routes — per-test breakdown (ops/ms)" />
 </ClientOnly>
 
-**Static lookups:** plain rou3 is the fastest on the short static path, compiled rou3 on the long one. ProstoRouter's static lookups (44–60k ops/ms) are several times faster than its parametric ones.
+**Static lookups:** plain rou3 is the fastest on the short static path, compiled rou3 on the long one. ProstoRouter's static lookups (45–58k ops/ms) are several times faster than its parametric ones (6–11k ops/ms).
 
-**Parametric routes:** compiled rou3 leads every row by a wide margin, and find-my-way is ahead of ProstoRouter at every parameter count. ProstoRouter is ahead of Hono and plain rou3 on most of these rows.
+**Parametric routes:** compiled rou3 leads every row by a wide margin. find-my-way is ahead of ProstoRouter on every parametric row except two params + suffix, where the two are level. ProstoRouter is ahead of plain rou3 on every one of these rows and of Hono on all but the POST and PUT rows.
 
 **Wildcards:** compiled rou3, find-my-way and Hono are ahead of ProstoRouter.
 
@@ -276,17 +276,19 @@ How throughput changes as the route table grows.
 </ClientOnly>
 
 ::: warning Hono switches routers as the route set grows
-Hono's SmartRouter uses RegExpRouter while it can compile the route set, and TrieRouter otherwise. In this run it switched to TrieRouter from 100 long routes and at 198 mixed routes. Hono loses the most throughput on mixed routes as routes are added (13x from the smallest to the largest set); on short routes it loses 7.8x, about as much as Express (8.3x).
+Hono's SmartRouter uses RegExpRouter while it can compile the route set, and TrieRouter otherwise. In this run it switched to TrieRouter from 100 long routes and at 198 mixed routes. Hono loses the most throughput as routes are added: 11.8x on mixed routes from the smallest to the largest set, and 7.5x on short routes, about as much as Express (7.3x).
 :::
+
+This is a single-round run, and one point is out of line with its neighbours and with the basic benchmark above: plain rou3 at 22 long routes (4,103 ops/ms here, 6,592 in the basic benchmark and 6.3–6.4k at 50–200 routes). Treat single points with caution.
 
 | Router | Scaling behavior (smallest → largest route set) |
 |---|---|
-| **rou3 (compiled)** | Fastest at every size; drops 3.7x on short routes, 1.2x on long, 1.5x on mixed |
-| **find-my-way** | Flat on long routes; drops 2–2.3x on short and mixed |
-| **rou3** | Flat on long routes (6.6–6.9k); drops 3–3.7x on short and mixed |
-| **ProstoRouter** | Drops 3.5x on short (mostly between 22 and 50 routes), 1.8x on long, 3.1x on mixed |
-| **Hono** | 7.8x on short, 1.9x on long, 13x on mixed (the largest drop) |
-| **Express** | Far behind at every size; drops 8.3x on short, 1.6x on long, 7.9x on mixed |
+| **rou3 (compiled)** | Fastest at every size; drops 3.4x on short routes (most of it between 22 and 50 routes), 1.2x on long, 1.5x on mixed |
+| **find-my-way** | Flat on long routes (10.2–10.8k); drops 2.0–2.3x on short and mixed |
+| **rou3** | Flat on long routes from 50 routes on (6.3–6.4k); drops 2.7–3.9x on short and mixed |
+| **ProstoRouter** | Drops 3.2x on short (mostly between 22 and 50 routes), 1.7x on long, 3.1x on mixed |
+| **Hono** | 7.5x on short, 2.2x on long, 11.8x on mixed (the largest drop) |
+| **Express** | Far behind at every size; drops 7.3x on short, 1.6x on long, 7.4x on mixed |
 
 At 200 routes ProstoRouter is behind find-my-way and both rou3 variants on all three shapes, and ahead of Hono and Express.
 
@@ -310,4 +312,4 @@ In a full HTTP server, routing is a small part of the per-request cost — see t
 
 ---
 
-*Benchmark source: [prostojs/router-benchmark](https://github.com/prostojs/router-benchmark). Results generated October 2026 (indicative estimate, single round on a laptop).*
+*Benchmark source: [prostojs/router-benchmark](https://github.com/prostojs/router-benchmark). Results generated 2026-12-06 on Node.js 26.14 (indicative estimate, single round on a laptop).*

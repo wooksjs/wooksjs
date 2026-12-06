@@ -1,5 +1,5 @@
 <script setup>
-// Source data (generated 2026-10-19):
+// Source data (generated 2026-12-06):
 //   https://raw.githubusercontent.com/prostojs/router-benchmark/refs/heads/main/packages/wooks-benchmark/results/results.json
 //   https://raw.githubusercontent.com/prostojs/router-benchmark/refs/heads/main/packages/wooks-benchmark/results/results-db.json
 
@@ -8,173 +8,173 @@
 // weighted harmonic mean); per-test groups = perTest[test].frameworks[fw].medianRps
 
 const httpSummary = {
-  'Fastify': 116447,
-  'Wooks': 113670,
-  'Hono': 95579,
-  'h3': 84600,
-  'Express': 59065,
+  'Fastify': 131034,
+  'Wooks': 128172,
+  'Hono': 107889,
+  'h3': 96037,
+  'Express': 66498,
 }
 
 const httpPublic = {
   'Short static': {
-    'Wooks': 200781,
-    'Fastify': 208400,
-    'h3': 177950,
-    'Hono': 181543,
-    'Express': 100531,
+    'Wooks': 236644,
+    'Fastify': 238744,
+    'h3': 201802,
+    'Hono': 229187,
+    'Express': 115677,
   },
   'Login (set-cookie)': {
-    'Wooks': 96567,
-    'Fastify': 111213,
-    'h3': 90688,
-    'Hono': 77687,
-    'Express': 64305,
+    'Wooks': 108315,
+    'Fastify': 121740,
+    'h3': 100533,
+    'Hono': 86055,
+    'Express': 71078,
   },
   'Wildcard + cache': {
-    'Wooks': 179509,
-    'Fastify': 201737,
-    'h3': 139333,
-    'Hono': 133462,
-    'Express': 93327,
+    'Wooks': 205969,
+    'Fastify': 228739,
+    'h3': 153970,
+    'Hono': 155220,
+    'Express': 102445,
   },
   'Wildcard deep': {
-    'Wooks': 172224,
-    'Fastify': 203069,
-    'h3': 136914,
-    'Hono': 132884,
-    'Express': 90773,
+    'Wooks': 199026,
+    'Fastify': 228665,
+    'h3': 152146,
+    'Hono': 155618,
+    'Express': 98716,
   },
 }
 
 const httpHeaderAuth = {
   'Static': {
-    'Wooks': 192700,
-    'Fastify': 205245,
-    'h3': 170819,
-    'Hono': 162689,
-    'Express': 99459,
+    'Wooks': 224634,
+    'Fastify': 235986,
+    'h3': 197104,
+    'Hono': 192561,
+    'Express': 107269,
   },
   'Param': {
-    'Wooks': 181910,
-    'Fastify': 205368,
-    'h3': 126153,
-    'Hono': 156680,
-    'Express': 97087,
+    'Wooks': 207885,
+    'Fastify': 228802,
+    'h3': 178529,
+    'Hono': 184699,
+    'Express': 105238,
   },
   'Long static + cache': {
-    'Wooks': 187101,
-    'Fastify': 197915,
-    'h3': 149901,
-    'Hono': 125683,
-    'Express': 93039,
+    'Wooks': 214053,
+    'Fastify': 221681,
+    'h3': 170635,
+    'Hono': 144820,
+    'Express': 101218,
   },
   'POST small body': {
-    'Wooks': 101974,
-    'Fastify': 120406,
-    'h3': 104774,
-    'Hono': 93771,
-    'Express': 64742,
+    'Wooks': 112991,
+    'Fastify': 133816,
+    'h3': 116213,
+    'Hono': 105338,
+    'Express': 70044,
   },
   'FAIL (401)': {
-    'Wooks': 147657,
-    'Fastify': 204044,
-    'h3': 81051,
-    'Hono': 163238,
-    'Express': 96919,
+    'Wooks': 164605,
+    'Fastify': 231285,
+    'h3': 109014,
+    'Hono': 192527,
+    'Express': 107680,
   },
 }
 
 const httpCookieAuth = {
   'Param + suffix': {
-    'Wooks': 161575,
-    'Fastify': 144197,
-    'h3': 101936,
-    'Hono': 114996,
-    'Express': 60862,
+    'Wooks': 184265,
+    'Fastify': 167879,
+    'h3': 111724,
+    'Hono': 128255,
+    'Express': 71708,
   },
   'Two params': {
-    'Wooks': 160231,
-    'Fastify': 146825,
-    'h3': 102482,
-    'Hono': 114756,
-    'Express': 58289,
+    'Wooks': 183094,
+    'Fastify': 165475,
+    'h3': 111647,
+    'Hono': 130582,
+    'Express': 69859,
   },
   'Four params': {
-    'Wooks': 153974,
-    'Fastify': 145212,
-    'h3': 98930,
-    'Hono': 112134,
-    'Express': 57046,
+    'Wooks': 175107,
+    'Fastify': 163744,
+    'h3': 106846,
+    'Hono': 126883,
+    'Express': 66627,
   },
   'POST small body': {
-    'Wooks': 89296,
-    'Fastify': 94473,
-    'h3': 71051,
-    'Hono': 72430,
-    'Express': 45509,
+    'Wooks': 99455,
+    'Fastify': 104790,
+    'h3': 76785,
+    'Hono': 80033,
+    'Express': 48117,
   },
   'PUT small body': {
-    'Wooks': 90063,
-    'Fastify': 95022,
-    'h3': 71867,
-    'Hono': 73122,
-    'Express': 46390,
+    'Wooks': 99333,
+    'Fastify': 104783,
+    'h3': 77014,
+    'Hono': 80236,
+    'Express': 48584,
   },
   'POST large body': {
-    'Wooks': 13255,
-    'Fastify': 12588,
-    'h3': 13902,
-    'Hono': 14177,
-    'Express': 12541,
+    'Wooks': 14909,
+    'Fastify': 14390,
+    'h3': 15242,
+    'Hono': 15436,
+    'Express': 14356,
   },
   'FAIL (401)': {
-    'Wooks': 140985,
-    'Fastify': 199628,
-    'h3': 80227,
-    'Hono': 159815,
-    'Express': 93133,
+    'Wooks': 157920,
+    'Fastify': 231157,
+    'h3': 108692,
+    'Hono': 188575,
+    'Express': 99824,
   },
 }
 
 const httpErrors = {
   '404 short': {
-    'Wooks': 173079,
-    'Fastify': 196482,
-    'h3': 82696,
-    'Hono': 174160,
-    'Express': 98765,
+    'Wooks': 194769,
+    'Fastify': 220601,
+    'h3': 117096,
+    'Hono': 210222,
+    'Express': 112246,
   },
   '404 deep': {
-    'Wooks': 166838,
-    'Fastify': 191773,
-    'h3': 80727,
-    'Hono': 169182,
-    'Express': 96786,
+    'Wooks': 187917,
+    'Fastify': 216536,
+    'h3': 112279,
+    'Hono': 202963,
+    'Express': 108815,
   },
   'Large body + bad header-auth': {
-    'Wooks': 67941,
-    'Fastify': 86229,
-    'h3': 49066,
-    'Hono': 69933,
-    'Express': 58002,
+    'Wooks': 75979,
+    'Fastify': 91115,
+    'h3': 59654,
+    'Hono': 80003,
+    'Express': 62211,
   },
   'Large body + bad cookie-auth': {
-    'Wooks': 66117,
-    'Fastify': 86926,
-    'h3': 47245,
-    'Hono': 65058,
-    'Express': 52863,
+    'Wooks': 72288,
+    'Fastify': 91024,
+    'h3': 57038,
+    'Hono': 77263,
+    'Express': 56060,
   },
 }
 
 // ── With simulated Redis calls ───────────────────────────────────────
 
 const httpWithDb = {
-  'Fastify': 87791,
-  'Wooks': 82779,
-  'Hono': 69204,
-  'h3': 67771,
-  'Express': 51933,
+  'Fastify': 100083,
+  'Wooks': 90208,
+  'h3': 75852,
+  'Hono': 72514,
+  'Express': 53567,
 }
 
 </script>
@@ -208,7 +208,7 @@ Load is generated with [autocannon](https://github.com/mcollina/autocannon) (100
 Every request goes through the full HTTP lifecycle — routing, header inspection, cookie parsing (a realistic ~20-cookie jar), auth checks, body parsing, and response serialization. Before measuring, a pre-flight check verifies that every server returns the same status codes, bodies and headers. Every framework checks auth before parsing the request body, and handlers are synchronous unless they read the body.
 
 ::: info Indicative estimate
-On a laptop: Apple M4 MacBook Air (fanless), Node.js 24.22, 1 s warmup + 2 s measured per test in a single round; the DB-mode run measured 1 s per test over 3 rounds. Treat differences of a few percent as noise.
+On a laptop, run on 2026-12-06: Apple M4 MacBook Air (fanless), Node.js 26.14, 1 s warmup + 2 s measured per test, 3 rounds (each result is the median of the three); the DB-mode run measured 1 s per test, also over 3 rounds. Treat differences of a few percent as noise.
 :::
 
 ### Traffic Distribution
@@ -235,10 +235,10 @@ Traffic-mix throughput across all 20 test scenarios:
   <BenchmarkBars :data="httpSummary" title="Traffic-mix throughput (req/s)" />
 </ClientOnly>
 
-**Fastify has the highest throughput, with Wooks 1.02x behind** — a 2% gap, within the noise of a single-round run — followed by Hono (1.22x), h3 (1.38x) and Express (1.97x).
+**Fastify has the highest throughput, with Wooks 1.02x behind** — a 2% gap — followed by Hono (1.21x slower), h3 (1.36x) and Express (1.97x).
 
 ::: tip Key insight
-The [router benchmark](/benchmarks/router) shows differences of up to 62x between routers; in the full framework benchmark the fastest-to-slowest ratio is 1.97x. Routing is a small fraction of what an HTTP server does — the rest is TCP, HTTP parsing, headers, cookies, bodies, and serialization. Wooks' router is mid-pack in the router benchmark, yet Wooks is second here.
+The [router benchmark](/benchmarks/router) shows differences of up to 51x between routers; in the full framework benchmark the fastest-to-slowest ratio is 1.97x. Routing is a small fraction of what an HTTP server does — the rest is TCP, HTTP parsing, headers, cookies, bodies, and serialization. Wooks' router is mid-pack in the router benchmark, yet Wooks is second here.
 :::
 
 ## Public & Static Routes
@@ -249,7 +249,7 @@ Static responses, wildcard routing, login with `set-cookie`.
   <BenchmarkChart :data="httpPublic" mode="stacked" unit="req/s" title="Public & static routes (req/s)" />
 </ClientOnly>
 
-Fastify is ahead on every test in this group: by 4% over Wooks on the short static route, 12% on the wildcard-with-cache route, 15% on login and 18% on the deep wildcard. Wooks is second on all four, ahead of Hono, h3 and Express.
+Fastify is ahead on every test in this group: by 1% over Wooks on the short static route, 11% on the wildcard-with-cache route, 12% on login and 15% on the deep wildcard. Wooks is second on all four, ahead of Hono, h3 and Express.
 
 ## Header-Auth API Routes
 
@@ -259,7 +259,7 @@ Bearer-token authenticated endpoints — typical API client traffic.
   <BenchmarkChart :data="httpHeaderAuth" mode="stacked" unit="req/s" title="Header-auth API routes (req/s)" />
 </ClientOnly>
 
-Fastify leads every test in this group. Wooks is second on the GET routes (6–13% behind Fastify) and 18% behind on the small POST, where h3 is slightly ahead of it. On the auth failure (401), Fastify and Hono are ahead of Wooks.
+Fastify leads every test in this group. Wooks is second on the GET routes (Fastify is 4–10% ahead) and third on the small POST, where Fastify is 18% ahead and h3 3%. On the auth failure (401), Fastify and Hono are ahead of Wooks.
 
 ## Cookie-Auth Browser Routes
 
@@ -269,11 +269,11 @@ The biggest traffic category in a SaaS app — browser requests with ~20 cookies
   <BenchmarkChart :data="httpCookieAuth" mode="stacked" unit="req/s" title="Cookie-auth browser routes (req/s)" />
 </ClientOnly>
 
-**Wooks has the highest throughput on the cookie-authenticated GET routes** — 6–12% ahead of Fastify and 37–41% ahead of Hono.
+**Wooks has the highest throughput on all three cookie-authenticated GET routes** — 7–11% ahead of Fastify and 38–44% ahead of Hono.
 
 Wooks parses cookies **lazily**: the `useCookies()` composable doesn't touch the cookie header until you call `getCookie()`.
 
-On the small POST/PUT bodies Fastify is about 6% ahead of Wooks. On the large (~25 KB) JSON body all five are close (12,500–14,200 req/s): Hono and h3 lead, Wooks is third (13,255) ahead of Fastify and Express.
+On the small POST/PUT bodies Fastify is 5% ahead of Wooks. On the large (~25 KB) JSON body all five are close (14,356–15,436 req/s): Hono and h3 lead, Wooks is third (14,909), ahead of Fastify and Express.
 
 ## Error Responses & Edge Cases
 
@@ -283,21 +283,21 @@ On the small POST/PUT bodies Fastify is about 6% ahead of Wooks. On the large (~
   <BenchmarkChart :data="httpErrors" mode="stacked" unit="req/s" title="Error responses & edge cases (req/s)" />
 </ClientOnly>
 
-**404 handling:** Fastify leads. Hono and Wooks are level on both; h3 and Express are well behind.
+**404 handling:** Fastify leads, 13–15% ahead of Wooks; Hono is second, 8% ahead of Wooks on both. h3 and Express are well behind.
 
-**Large body + auth failure:** every framework in this benchmark checks auth before parsing the body, so none of them parses these bodies. Fastify is the fastest here; Wooks and Hono are level, ahead of Express and h3.
+**Large body + auth failure:** every framework in this benchmark checks auth before parsing the body, so none of them parses these bodies. Fastify is the fastest here (91k req/s), followed by Hono (77–80k) and Wooks (72–76k); Express and h3 (56–62k) are behind.
 
 ## Where Wooks Leads
 
-**Cookie-authenticated reads.** In the largest traffic category, Wooks has the highest throughput of the five frameworks, helped by lazy cookie parsing.
+**Cookie-authenticated reads.** In the largest traffic category (42% of the mix), Wooks has the highest throughput of the five frameworks on all three GET routes, helped by lazy cookie parsing.
 
-**Consistently near the top.** Wooks is first or second on 14 of the 20 tests and 1.02x behind Fastify on the traffic mix; Hono, h3 and Express are further behind.
+**Consistently near the top.** Wooks is first or second on 12 of the 20 tests, third on the other eight, and 1.02x behind Fastify on the traffic mix; Hono, h3 and Express are further behind.
 
 ## Where Wooks Trails
 
-**Auth failures, 404s and login.** Fastify handles these faster than Wooks, and Hono is ahead of Wooks on auth failures and level on 404s.
+**Auth failures, 404s and login.** Fastify handles these faster than Wooks (by 40–46% on the 401s, 13–15% on the 404s, 12% on login), and Hono is ahead of Wooks on the 401s and 404s.
 
-**Fastify** leads most of the non-cookie tests: static and wildcard routes, header-auth routes, small bodies, auth failures and 404s. **Hono** and **h3** are the fastest on the large JSON body, though all five are within 13% of each other there.
+**Fastify** leads 16 of the 20 tests: everything except the three cookie-auth reads, where Wooks leads, and the large JSON body, where Hono and h3 lead (all five are within 8% of each other there).
 
 ## The Real-World Perspective
 
@@ -309,7 +309,7 @@ With a simulated Redis call in every authenticated handler, the gap between the 
   <BenchmarkBars :data="httpWithDb" title="With simulated Redis calls — traffic-mix throughput (req/s)" />
 </ClientOnly>
 
-The fastest-to-slowest ratio drops from 1.97x to 1.69x. Wooks stays second, 1.06x behind Fastify: with the DB call Fastify is 3–6% ahead of Wooks on the cookie-auth reads and further ahead on the header-auth and wildcard routes, while Wooks stays well ahead of Hono, h3 and Express.
+The fastest-to-slowest ratio drops from 1.97x to 1.87x. Fastify has the highest throughput; Wooks stays second (1.11x slower), followed by h3 (1.32x), Hono (1.38x) and Express (1.87x). With the DB call Fastify is 7–12% ahead of Wooks on the cookie-auth reads and 13–21% on the header-auth GETs and the wildcard routes, while Wooks stays more than 30% ahead of h3, Hono and Express on the cookie-auth reads. h3 and Hono are 5% apart and h3's three traffic-mix rounds range from 67.9k to 77.1k req/s, so their order is not settled.
 
 ::: info The bottom line
 Performance alone shouldn't drive your framework choice. All five frameworks tested here handle tens of thousands of requests per second on a single process. Pick the one that gives you the best abstractions, developer experience, and ecosystem for your problem, and measure your own workload if speed matters.
@@ -331,4 +331,4 @@ Performance alone shouldn't drive your framework choice. All five frameworks tes
 
 ---
 
-*Benchmark source: [prostojs/router-benchmark](https://github.com/prostojs/router-benchmark). Results generated October 2026 (indicative estimate on a laptop: single round, DB mode 3 rounds).*
+*Benchmark source: [prostojs/router-benchmark](https://github.com/prostojs/router-benchmark). Results generated 2026-12-06 on Node.js 26.14 (indicative estimate on a laptop: 3 rounds, in both modes).*
