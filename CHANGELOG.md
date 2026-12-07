@@ -1,3 +1,9 @@
+## [0.8.13](https://github.com/wooksjs/wooksjs/compare/v0.8.12...v0.8.13) (2026-12-07)
+
+
+### Bug Fixes
+
+* **event-wf:** a minted token keeps its expiry while the trigger re-uses its handle ([258a179](https://github.com/wooksjs/wooksjs/commit/258a179afaf834644c2afb583b59a9f8db14d64d))
 ## [0.8.12](https://github.com/wooksjs/wooksjs/compare/v0.8.11...v0.8.12) (2026-12-06)
 
 
