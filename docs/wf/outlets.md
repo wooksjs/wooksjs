@@ -401,7 +401,7 @@ const strategy = new EncapsulatedStateStrategy({
 
 #### Expiry
 
-`defaultTtl` (ms) is how long a paused state stays resumable; leave it out (or pass a value that is not positive and finite) for states that never expire. A step that pauses with `expires` (an absolute ms timestamp) sets that pause's expiry instead of `defaultTtl`. For a [minted token](#minting-a-token-without-a-request), `mintWfToken()` returns the applied `expiresAt`, and no later pause under that token outlives it.
+`defaultTtl` (ms) is how long a paused state stays resumable; leave it out (or pass a value that is not positive and finite) for states that never expire. A step that pauses with `expires` (an absolute ms timestamp) sets that pause's expiry instead of `defaultTtl`. For a [minted token](#minting-a-token-without-a-request), `mintWfToken()` returns the applied `expiresAt`, and later pauses under that token keep it: a step's `expires` can only shorten it, and `defaultTtl` does not apply.
 
 To know the expiry before anything is persisted (to print "this link is valid until …" or store it next to an invite record), ask the strategy:
 
@@ -436,7 +436,7 @@ To drop the record of a link you refuse, call `strategy.consume(handle)`: it del
 
 The `wfs` token is a **workflow session credential**, not a per-step single-use token. It is minted on start, reused on every resume, and dies when the workflow finishes (or when an unexpected error burns the handle before the engine can re-persist). A pause gets a new token instead when it is delivered [out of band](#tokendelivery), after a step called [`renewStateToken()`](#renewing-the-token), or after a [strategy swap](#swapping-strategies).
 
-Each pause gets its own lifetime (the step's `expires`, else `defaultTtl`), counted from that pause, so a slow multi-step flow does not expire midway. A token from [`mintWfToken()`](#minting-a-token-without-a-request) is the exception: it is a link with a fixed expiry, and no pause under it outlives the expiry it was minted with.
+Each pause gets its own lifetime (the step's `expires`, else `defaultTtl`), counted from that pause, so a slow multi-step flow does not expire midway. A token from [`mintWfToken()`](#minting-a-token-without-a-request) is the exception: it is a link with a fixed expiry, and every pause under it keeps the expiry it was minted with (a step's `expires` can only shorten it).
 
 What this means in practice:
 
@@ -742,7 +742,7 @@ if (token) {
 - The token is `<strategy>.<handle>` for the `state` registry. A `swapStrategy()` in the first steps is honoured, and so is a `default` picker (it gets `(wfid, flowId)`).
 - `state.meta.outlet` is set as the trigger sets it. Your `meta` cannot set any key the trigger or the state strategies own (`outlet`, `restores`, `__wf*`); those are dropped. The rest of your `meta` is kept on every later pause the trigger persists for that flow.
 - Expiry is tracked as for trigger-issued tokens, so `restoreOnError` works on the first resume. When the pausing step also returns `expires`, the earlier of the two wins.
-- The expiry the token was minted with (the returned `expiresAt`) holds for the rest of the run while the trigger carries the session on, with `EncapsulatedStateStrategy` too (whose token changes on every pause). Every later pause, such as a form asked again after invalid input or the next step, expires at the earlier of its own expiry (the step's `expires` or `defaultTtl`) and that one. A failed attempt therefore never extends the link. The bound is dropped, and the next token gets its own lifetime, after [`renewStateToken()`](#renewing-the-token), for an [out-of-band](#tokendelivery) pause, and after a [strategy swap](#swapping-strategies). A token minted without an expiry sets no bound. A custom strategy without `expiresAtFor()` cannot report its `defaultTtl`, so a pause under the token that has no step `expires` of its own expires with the token.
+- The expiry the token was minted with (the returned `expiresAt`) holds for the rest of the run while the trigger carries the session on, with `EncapsulatedStateStrategy` too (whose token changes on every pause). Every later pause, such as a form asked again after invalid input or the next step, keeps that expiry: `defaultTtl` does not apply to it, and a step's own `expires` can only shorten it. A failed attempt therefore never extends the link. The bound is dropped, and the next token gets its own lifetime, after [`renewStateToken()`](#renewing-the-token), for an [out-of-band](#tokendelivery) pause, and after a [strategy swap](#swapping-strategies). A token minted without an expiry sets no bound.
 - No outlet is called: you deliver the token. `inputRequired` tells you what the flow asked for.
 - The access lists are not checked when minting, since the server chooses the flow. They apply when the token is resumed: list the flow in `resumeOnly` to resume it on a trigger that must never start it.
 - A flow that finishes without pausing yields `token: undefined`.

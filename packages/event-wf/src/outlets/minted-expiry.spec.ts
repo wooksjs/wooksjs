@@ -26,7 +26,8 @@ import { renewStateToken, swapStrategy } from './use-wf-strategy'
 
 /*
  * A minted token keeps the expiry it was minted with for as long as the trigger re-uses its
- * handle: a form asked again after invalid input, or the next step, never extends the link.
+ * handle: a form asked again after invalid input, or the next step, neither extends the link
+ * nor shortens it (the strategy default does not apply); only a step `expires` can shorten it.
  * A new token (renewal, out-of-band delivery, strategy swap) and a flow started through the
  * trigger get their own lifetime on every pause.
  */
@@ -166,12 +167,12 @@ describe('a minted token keeps the expiry it was minted with', () => {
   it.each([
     // [label, defaultTtl, step expiresIn, expected expiry]
     ['a shorter step `expires` wins', DAY, 10 * 60_000, NOW + 2 * HOUR + 10 * 60_000],
-    ['a shorter strategy default wins', HOUR, undefined, NOW + 3 * HOUR],
+    ['a shorter strategy default does not apply: the minted one', HOUR, undefined, NOW + 7 * DAY],
     ['no expiry of its own: the minted one', undefined, undefined, NOW + 7 * DAY],
     ['a longer default: the minted one', 30 * DAY, undefined, NOW + 7 * DAY],
     ['a longer step `expires`: the minted one', DAY, 30 * DAY, NOW + 7 * DAY],
   ] as const)(
-    'a re-pause gets the earlier of its own expiry and the minted one: %s',
+    'a re-pause keeps the minted expiry, which only a shorter step `expires` beats: %s',
     async (_label, defaultTtl, expiresIn, expected) => {
       const { app, state, post, stored } = setup(defaultTtl)
       const minted = await mintWfToken(app, { wfid: 'invite', state, ttl: 7 * DAY })

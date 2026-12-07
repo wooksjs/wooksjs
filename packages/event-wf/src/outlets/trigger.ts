@@ -404,7 +404,7 @@ async function runTrigger(
       }
       const newRaw = await finalStrategy.persist(
         stateWithMeta,
-        pausePersistOptions(finalStrategy, output.expires, minted),
+        pausePersistOptions(output.expires, minted),
         reuseHandle,
       )
       persisted = {
