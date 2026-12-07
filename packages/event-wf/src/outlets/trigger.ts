@@ -14,8 +14,10 @@ import { outletsRegistryKey, wfFinishedKey } from './outlet-context'
 import { consumeWithExpiry, restoreConsumedState, restoreCount, snapshotState } from './restore'
 import {
   defaultStrategy,
+  mintedExpiry,
   normalizeStateConfig,
   pauseMeta,
+  pausePersistOptions,
   pauseStrategy,
   strategyByName,
   unwrapToken,
@@ -388,21 +390,21 @@ async function runTrigger(
         incoming?.name === finalName && !outOfBand && outletReq.renewStateToken !== true
           ? { handle: incoming.raw }
           : undefined
-      // Clamp: an expiry already past by save time must persist as "expired
-      // now" — a zero/negative ttl reads as "no expiry" to the state strategies.
-      const ttl = output.expires ? Math.max(1, output.expires - Date.now()) : undefined
       // restoreOnError: the restore count stays with the handle while it is re-used.
       const restores = config.restoreOnError && reuseHandle ? (incoming?.restores ?? 0) : 0
+      // A minted token keeps the expiry it was issued with while its handle is re-used (a form
+      // asked again must not extend the link); a new token gets its own lifetime.
+      const minted = reuseHandle ? mintedExpiry(incoming?.meta) : undefined
       const stateWithMeta: WfState = {
         ...(output.state as WfState),
-        meta: pauseMeta(outletReq.outlet, restores, incoming?.meta),
+        meta: pauseMeta(outletReq.outlet, restores, incoming?.meta, minted),
       }
       if (config.beforePersist) {
         await config.beforePersist(stateWithMeta, outletReq)
       }
       const newRaw = await finalStrategy.persist(
         stateWithMeta,
-        ttl === undefined ? undefined : { ttl },
+        pausePersistOptions(finalStrategy, output.expires, minted),
         reuseHandle,
       )
       persisted = {

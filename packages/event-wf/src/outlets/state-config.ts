@@ -1,4 +1,5 @@
-import type { WfState, WfStateStrategy } from '@prostojs/wf/outlets'
+import { WF_MINTED_EXPIRY_KEY } from '@prostojs/wf/outlets'
+import type { WfPersistOptions, WfState, WfStateStrategy } from '@prostojs/wf/outlets'
 
 import type { WfPauseRequest } from '../pause-request'
 import { STRATEGY_NAME_RE } from '../strategy-context'
@@ -126,13 +127,52 @@ export function callerMeta(
 
 /**
  * `state.meta` for a paused state: caller meta (kept from pause to pause; trigger-owned keys
- * stripped) plus the trigger's own `outlet` and, while re-using a handle, `restores`.
+ * stripped) plus the trigger's own `outlet` and, while re-using a handle, `restores` and the
+ * minted expiry.
  */
 export function pauseMeta(
   outlet: string,
   restores: number,
   extra?: Record<string, unknown>,
+  minted?: number,
 ): NonNullable<WfState['meta']> {
-  const meta = { ...callerMeta(extra), outlet }
-  return restores > 0 ? { ...meta, restores } : meta
+  const meta: Record<string, unknown> = { ...callerMeta(extra), outlet }
+  if (restores > 0) {
+    meta.restores = restores
+  }
+  if (minted !== undefined) {
+    meta[WF_MINTED_EXPIRY_KEY] = minted
+  }
+  return meta
+}
+
+/** The expiry a minted token was issued with (`mintWfStateToken` records it); `undefined` = none. */
+export function mintedExpiry(meta: Record<string, unknown> | undefined): number | undefined {
+  const at = meta?.[WF_MINTED_EXPIRY_KEY]
+  return typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : undefined
+}
+
+/**
+ * Persist options for a pause: its own expiry (the step's `expires`, else the strategy default)
+ * and, under a minted token's re-used handle, never later than the expiry it was minted with.
+ */
+export function pausePersistOptions(
+  strategy: WfStateStrategy,
+  expires: number | undefined,
+  minted: number | undefined,
+): WfPersistOptions | undefined {
+  const now = Date.now()
+  // Clamp: an expiry already past by save time must persist as "expired now" — a zero/negative
+  // ttl reads as "no expiry" to the state strategies.
+  const own = expires ? { ttl: Math.max(1, expires - now) } : undefined
+  if (minted === undefined) {
+    return own
+  }
+  // The earlier of the minted expiry and the pause's own: the step's, else the strategy default
+  // (`0` = never and unknown are no bound).
+  const ownAt = own ? now + own.ttl : strategy.expiresAtFor?.(undefined, now)
+  const at = Math.min(minted, ownAt || Infinity)
+  // Exact as `expiresAt`, and as a `ttl` for a `persist()` that reads only `ttl` (a custom
+  // strategy, or a built-in subclass overriding it); the earlier of the two is `at` either way
+  return { ttl: Math.max(1, at - now), expiresAt: at }
 }

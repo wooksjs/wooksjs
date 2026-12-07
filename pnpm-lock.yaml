@@ -176,8 +176,8 @@ importers:
         specifier: ^0.3.7
         version: 0.3.7
       '@prostojs/wf':
-        specifier: ^0.3.2
-        version: 0.3.2
+        specifier: ^0.3.3
+        version: 0.3.3
     devDependencies:
       '@wooksjs/event-core':
         specifier: workspace:^
@@ -1113,8 +1113,8 @@ packages:
   '@prostojs/tree@0.3.0':
     resolution: {integrity: sha512-9Ki9sg7UJvAy3IRXZuTBoVaepiYD+Ok3ucozNiMVWyjKmXjkgmqYUZGzDYAjTygS0s6Ze19X9ECM/0uQVfvHsw==}
 
-  '@prostojs/wf@0.3.2':
-    resolution: {integrity: sha512-r0w/PLwrsi5WeEP+jIvBo17GHa7sXWQEhUFHmRdpA130ubsu84BBIT51nfo+SpTM4OVSovIWRnnT8Bafkx5zkw==}
+  '@prostojs/wf@0.3.3':
+    resolution: {integrity: sha512-cxRNElaI/23YOl3DJuEDJ7csIxe+b5i9nG47xKbUBrD+RKwQALdit1RuU0nBOfJphHqgr333sHH9RDR4VB8bVQ==}
 
   '@rolldown/binding-android-arm64@1.0.0-rc.5':
     resolution: {integrity: sha512-zCEmUrt1bggwgBgeKLxNj217J1OrChrp3jJt24VK9jAharSTeVaHODNL+LpcQVhRz+FktYWfT9cjo5oZ99ZLpg==}
@@ -3339,7 +3339,7 @@ snapshots:
 
   '@prostojs/tree@0.3.0': {}
 
-  '@prostojs/wf@0.3.2':
+  '@prostojs/wf@0.3.3':
     dependencies:
       '@prostojs/ftring': 0.0.4
 

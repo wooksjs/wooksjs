@@ -29,6 +29,11 @@ export interface WfMintTokenOptions {
   /**
    * Token lifetime in **milliseconds** (`0` = never expires). When the pausing step also returns
    * `expires`, the earlier one wins; with neither, the strategy's `defaultTtl` applies.
+   *
+   * The resulting expiry holds for the token: every later pause the trigger persists under the
+   * same token expires at that moment at the latest, so a form asked again after invalid input
+   * never extends the link. A new token (`renewStateToken()`, an out-of-band pause, a strategy
+   * swap) has its own lifetime.
    */
   ttl?: number
   /**
@@ -58,7 +63,8 @@ export interface WfMintTokenResult {
  *
  * The token uses the trigger's conventions — `<strategy>.<handle>` for the `state` registry
  * (honouring `swapStrategy()` in the first steps), `state.meta.outlet`, expiry tracking — so
- * resume, `allow`/`block`, `restoreOnError` and expiry behave as for a token the trigger issued.
+ * resume, `allow`/`block`, `restoreOnError` and expiry behave as for a token the trigger issued
+ * — except that the token never outlives the `expiresAt` it was minted with (see `ttl`).
  * No outlet is called: deliver the token yourself (`inputRequired` says how the flow asked).
  * The access lists are not checked here (the server chooses the flow); they apply on
  * resume — list the flow in `resumeOnly` to resume it on a trigger that must never start it.
