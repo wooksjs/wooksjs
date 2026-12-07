@@ -1,3 +1,9 @@
+## [0.8.14](https://github.com/wooksjs/wooksjs/compare/v0.8.13...v0.8.14) (2026-12-07)
+
+
+### Bug Fixes
+
+* **event-wf:** a re-pause under a minted token keeps the minted expiry ([4c1158d](https://github.com/wooksjs/wooksjs/commit/4c1158d4955a77812e77459aa5364cdc45fe3224))
 ## [0.8.13](https://github.com/wooksjs/wooksjs/compare/v0.8.12...v0.8.13) (2026-12-07)
 
 
