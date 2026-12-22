@@ -85,7 +85,9 @@ export async function serveFile(
 
   if (!options.allowDotDot) {
     const resolvedBase = path.resolve(options.baseDir || process.cwd())
-    if (!normalizedPath.startsWith(resolvedBase + path.sep) && normalizedPath !== resolvedBase) {
+    // a root directory already ends with the separator
+    const inside = resolvedBase.endsWith(path.sep) ? resolvedBase : resolvedBase + path.sep
+    if (!normalizedPath.startsWith(inside) && normalizedPath !== resolvedBase) {
       throw new HttpError(403, 'Path traversal is not allowed')
     }
   }
@@ -137,8 +139,9 @@ export async function serveFile(
     if (options.listDirectory) {
       return listDirectory(normalizedPath)
     } else if (options.index) {
-      if (!filePath.endsWith('/') && url && !url.endsWith('/')) {
-        return response.setStatus(302).setHeader('location', `${url}/`)
+      const location = url && directoryLocation(url)
+      if (!filePath.endsWith('/') && location) {
+        return response.setStatus(302).setHeader('location', location)
       }
       return serveFile(path.join(filePath, options.index), {
         ...options,
@@ -186,7 +189,24 @@ export async function serveFile(
     }
   }
 
-  return method === 'HEAD' ? '' : createReadStream(normalizedPath, range)
+  if (method === 'HEAD' || size === 0) {
+    return ''
+  }
+  // up to the announced length, even when the file has grown since
+  return createReadStream(normalizedPath, range ?? { end: size - 1 })
+}
+
+/**
+ * Where a directory requested as `url` lives: its path with a trailing slash, the query kept —
+ * `undefined` when it has the slash already. Leading slashes become one: `//host/…` would send
+ * the browser to another host.
+ */
+function directoryLocation(url: string): string | undefined {
+  const q = url.indexOf('?')
+  const pathname = q === -1 ? url : url.slice(0, q)
+  return pathname.endsWith('/')
+    ? undefined
+    : `${pathname.replace(/^[/\\]+/, '/')}/${q === -1 ? '' : url.slice(q)}`
 }
 
 /**
@@ -252,23 +272,18 @@ async function listDirectory(dirPath: string) {
   const response = useResponse()
   const { url } = useRequest()
   const list = await readdir(dirPath)
-  const promises = []
-  let detailedList = []
-  for (const item of list) {
-    promises.push({ name: item, promise: stat(path.join(dirPath, item)) })
-  }
-  for (const item of promises) {
-    const data = await item.promise
-    detailedList.push({
-      name: item.name,
-      size: data.size,
-      mtime: data.mtime,
-      dir: data.isDirectory(),
-    })
-  }
-  detailedList = detailedList.toSorted((a, b) =>
-    a.dir === b.dir ? (a.name > b.name ? 1 : -1) : a.dir > b.dir ? -1 : 1,
+  const entries = await Promise.all(
+    list.map((name) =>
+      stat(path.join(dirPath, name)).then(
+        (data) => ({ name, size: data.size, mtime: data.mtime, dir: data.isDirectory() }),
+        // a broken link, or deleted meanwhile: not listed
+        () => undefined,
+      ),
+    ),
   )
+  const detailedList = entries
+    .filter((entry) => entry !== undefined)
+    .toSorted((a, b) => (a.dir === b.dir ? (a.name > b.name ? 1 : -1) : a.dir > b.dir ? -1 : 1))
   detailedList.unshift({ name: '..', dir: true } as {
     name: string
     size: number

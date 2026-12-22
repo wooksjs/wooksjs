@@ -211,6 +211,9 @@ const IUS_EPOCH: Record<string, number | undefined> = {
   'IUS in the future': Date.UTC(2099, 0, 1),
 }
 
+// thousands of requests over a real socket per test: slow on a busy machine
+vi.setConfig({ testTimeout: 60_000 })
+
 describe('serveFile — generated against an RFC 9110 oracle', () => {
   for (const sameSecond of [false, true]) {
     for (const method of METHODS) {

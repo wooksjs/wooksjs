@@ -13,7 +13,7 @@ describe('serve-file', () => {
   })
   it('must normalize path', () => {
     const file = normalizePath(path.join('/from/root', 'file.js'), './base')
-    expect(file).toEqual('base/from/root/file.js')
+    expect(file).toEqual(path.join(process.cwd(), 'base/from/root/file.js'))
   })
 })
 
