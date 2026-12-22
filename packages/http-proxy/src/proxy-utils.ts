@@ -59,23 +59,19 @@ class IterableRecords {
   }
 }
 
-export class CookiesIterable extends IterableRecords {
-  private readonly cookies: string[]
-
-  constructor(cookiesString: string) {
-    super()
-    this.cookies = cookiesString.split(/,\s(?!\d{2}[\s-])/u)
-  }
-
-  next(): IteratorResult<[string, string]> {
-    const str = this.cookies[this.index++]
-    const ind = str ? str.indexOf('=') : 0
-    return this.index <= this.cookies.length
-      ? {
-          value: [str.slice(0, ind), str.slice(ind + 1)] as [string, string],
-          done: false,
-        }
-      : { value: undefined, done: true }
+/**
+ * The cookies of a request `Cookie` header (`a=1; b=2`). Of a repeated name the first one
+ * counts (the most specific path, RFC 6265 §5.4); an entry without a name is dropped.
+ */
+export function* requestCookies(header: string): IterableIterator<[string, string]> {
+  const seen = new Set<string>()
+  for (const entry of header.split(';')) {
+    const eq = entry.indexOf('=')
+    const name = entry.slice(0, Math.max(eq, 0)).trim()
+    if (name && !seen.has(name)) {
+      seen.add(name)
+      yield [name, entry.slice(eq + 1).trim()]
+    }
   }
 }
 
@@ -94,42 +90,60 @@ export class HeadersIterable extends IterableRecords {
   }
 }
 
+function matches(name: string, list: Array<string | RegExp> | '*'): boolean {
+  return (
+    list === '*' ||
+    list.some((item) =>
+      typeof item === 'string' ? name.toLowerCase() === item.toLowerCase() : item.test(name),
+    )
+  )
+}
+
+function isForwarded(name: string, { allow, block }: TWooksProxyControls): boolean {
+  return matches(name, allow || '*') && !(block && matches(name, block))
+}
+
+function applyOverwrite(
+  data: Record<string, string>,
+  overwrite: TWooksProxyControls['overwrite'],
+): Record<string, string> {
+  return typeof overwrite === 'function' ? overwrite(data) : { ...data, ...overwrite }
+}
+
 export function applyProxyControls(
-  records: IterableIterator<[string, string]>,
+  records: Iterable<[string, string]>,
   controls: TWooksProxyControls,
   additionalBlockers?: string[],
 ): Record<string, string> {
-  let result: Record<string, string> = {}
-  const { allow, block, overwrite } = controls
-  const defaultedAllow = allow || '*'
-  if (defaultedAllow) {
-    for (const [name, value] of records) {
-      const add =
-        block !== '*' &&
-        (!additionalBlockers || !additionalBlockers.includes(name)) &&
-        (defaultedAllow === '*' ||
-          defaultedAllow.find(
-            (item) =>
-              (typeof item === 'string' && name.toLowerCase() === item.toLowerCase()) ||
-              (item instanceof RegExp && item.test(name)),
-          )) &&
-        !block?.find(
-          (item) =>
-            (typeof item === 'string' && name.toLowerCase() === item.toLowerCase()) ||
-            (item instanceof RegExp && item.test(name)),
-        )
-      if (add) {
-        result[name] = value
-      }
+  const result: Record<string, string> = {}
+  for (const [name, value] of records) {
+    if (!additionalBlockers?.includes(name) && isForwarded(name, controls)) {
+      result[name] = value
     }
   }
+  return controls.overwrite ? applyOverwrite(result, controls.overwrite) : result
+}
 
-  if (overwrite) {
-    if (typeof overwrite === 'function') {
-      result = overwrite(result)
-    } else {
-      result = { ...result, ...overwrite }
-    }
+/**
+ * Filters a response's `Set-Cookie` values one by one: cookies that share a name (other path or
+ * domain) all stay. `overwrite` works on a name -> value record; the names it leaves as they were
+ * keep all their cookies.
+ */
+export function applyCookieControls(setCookies: string[], controls: TWooksProxyControls): string[] {
+  const cookies = setCookies
+    .map((cookie): [string, string] => {
+      const eq = cookie.indexOf('=')
+      return [cookie.slice(0, Math.max(eq, 0)).trim(), cookie.slice(eq + 1)]
+    })
+    .filter(([name]) => name && isForwarded(name, controls))
+  let result = cookies
+  if (controls.overwrite) {
+    const before = Object.fromEntries(cookies)
+    const after = applyOverwrite({ ...before }, controls.overwrite)
+    result = [
+      ...cookies.filter(([name]) => after[name] === before[name]),
+      ...Object.entries(after).filter(([name, value]) => name && value !== before[name]),
+    ]
   }
-  return result
+  return result.map(([name, value]) => `${name}=${value}`)
 }

@@ -28,10 +28,14 @@ app.get('/to-proxy', () => {
 The `useProxy` function returns a function that you can call with the target URL you want to proxy.
 The function will make the proxy request and return the `fetch` response from the target server.
 
-By default the proxy forwards **no** request headers or cookies and applies **no** upstream response headers — forwarding is opt-in.
+By default the proxy forwards **no** request headers or cookies and applies **no** upstream response headers or cookies — forwarding is opt-in.
 Pass `reqHeaders: { allow: '*' }` (or any controls object) to forward incoming headers, `reqCookies` to forward cookies,
 and `resHeaders`/`resCookies` to apply upstream response headers/cookies to the outgoing response.
-When you return the fetch response from the handler, the upstream status, `content-type`, and `content-length` are applied automatically.
+When you return the fetch response from the handler, the upstream status and `content-type` are applied automatically, and so is `content-length` when the body goes out as the upstream sent it. `fetch` decodes a compressed upstream body, so that one is sent decoded, without `content-encoding` and `content-length`.
+
+A request body is streamed to the upstream, so do not read it (`rawBody()`, `parseBody()`) before you proxy the request. When the client disconnects before its response is complete, the upstream request is aborted.
+
+**Redirects are not followed.** An upstream `3xx` is returned as is, with its `location`, for the client to follow. `allowedHosts` is checked against the target you pass, never against a redirect. Rewrite the header with `resHeaders: { overwrite: { location: '/…' } }` when the client cannot reach the upstream's address.
 
 ## Choose which cookies/headers to pass
 
@@ -125,12 +129,15 @@ The four filtering options — `reqHeaders`, `reqCookies`, `resHeaders`, `resCoo
 | `block` | `Array<string \| RegExp>` or `'*'` | Blocklist of keys to suppress. `'*'` blocks all. |
 | `overwrite` | `Record<string, string>` or `(data) => Record<string, string>` | Override specific key→value pairs, or pass a function that receives the current map and returns the replacement map. |
 
-`block` wins over `allow`; `allow` defaults to `'*'` when a controls object is given. `overwrite` runs after filtering and can still force any key.
+`block` wins over `allow`; `allow` defaults to `'*'` when a controls object is given. `overwrite` runs after filtering and can still force any key. For `resCookies` a value is the cookie's value with its attributes (`'abc; Path=/'`); cookies that share a name are filtered one by one and all kept, unless `overwrite` changes that name.
 
 Some headers are always stripped regardless of `allow`:
 
--   **Request:** `connection`, `accept-encoding`, `content-length`, `upgrade-insecure-requests`, `cookie` — forward cookies via `reqCookies`, not `reqHeaders`.
--   **Response:** `transfer-encoding`, `content-encoding`, `set-cookie` — apply cookies via `resCookies`.
+-   **Both ways**, because they describe one connection: `connection`, `keep-alive`, `proxy-authenticate`, `proxy-authorization`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`, and every header the `connection` header names.
+-   **Request:** `accept-encoding`, `content-length`, `expect`, `upgrade-insecure-requests`, `cookie` — forward cookies via `reqCookies`, not `reqHeaders`.
+-   **Response:** `content-encoding`, `content-length` (a returned response brings its own while they are valid), `set-cookie` — apply cookies via `resCookies`.
+
+`content-type`, and the `location` of a redirect, are sent with a returned response even without `resHeaders` or when an `allow` list omits them; `block` them to leave them out.
 
 ```js
 import { useProxy } from '@wooksjs/http-proxy';

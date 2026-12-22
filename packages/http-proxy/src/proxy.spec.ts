@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  applyCookieControls,
   applyProxyControls,
-  CookiesIterable,
   HeadersIterable,
   resolveProxyTarget,
 } from './proxy-utils'
@@ -77,25 +77,6 @@ describe('event-http/proxy', () => {
     'content-length': '256',
     accept: '*',
   }
-  const cookies =
-    'cookie-name-1=my%20value%201; Expires=Tue, 03 Jan 2023 00:00:00 GMT, cookie-name-2=my%20value%201; Expires=Tue, 03-Jan-2023 00:00:00 GMT, another-cookie=my%20value%202'
-  describe('CookiesIterable', () => {
-    it('must iterate over cookies', () => {
-      const check = [
-        ['cookie-name-1', 'my%20value%201; Expires=Tue, 03 Jan 2023 00:00:00 GMT'],
-        ['cookie-name-2', 'my%20value%201; Expires=Tue, 03-Jan-2023 00:00:00 GMT'],
-        ['another-cookie', 'my%20value%202'],
-      ]
-      const data = new CookiesIterable(cookies)
-      let i = 0
-      for (const [name, value] of data) {
-        const [n, v] = check[i++]
-        expect(name).toBe(n)
-        expect(value).toBe(v)
-      }
-      expect(i).toBe(check.length)
-    })
-  })
   describe('HeadersIterable', () => {
     it('must iterate over headers object', () => {
       const check = [
@@ -192,25 +173,49 @@ describe('event-http/proxy', () => {
         }),
       ).toEqual({ accept: 'text/plain' })
     })
-    it('must pass all cookies allowList = "*"', () => {
-      expect(
-        applyProxyControls(new CookiesIterable(cookies), {
-          allow: '*',
-        }),
-      ).toEqual({
-        'cookie-name-1': 'my%20value%201; Expires=Tue, 03 Jan 2023 00:00:00 GMT',
-        'cookie-name-2': 'my%20value%201; Expires=Tue, 03-Jan-2023 00:00:00 GMT',
-        'another-cookie': 'my%20value%202',
-      })
+  })
+  describe('applyCookieControls', () => {
+    const cookies = [
+      'sid=; Path=/old; Max-Age=0',
+      'sid=new; Path=/',
+      'p={"a":1, "b":2}; Path=/',
+      'd=1; Expires=Thu, 1 Jan 2027 00:00:00 GMT',
+    ]
+    it('must keep every cookie as sent', () => {
+      expect(applyCookieControls(cookies, {})).toEqual(cookies)
     })
-    it('must filter cookies by allowList (string[])', () => {
+    it('must filter cookie by cookie', () => {
+      expect(applyCookieControls(cookies, { allow: ['sid', /^d$/u] })).toEqual([
+        cookies[0],
+        cookies[1],
+        cookies[3],
+      ])
+      expect(applyCookieControls(cookies, { block: ['sid'] })).toEqual(cookies.slice(2))
+      expect(applyCookieControls(cookies, { block: '*' })).toEqual([])
+    })
+    it('must overwrite by name and leave the other cookies alone', () => {
+      expect(applyCookieControls(cookies, { overwrite: { p: '1; Path=/', added: '2' } })).toEqual([
+        cookies[0],
+        cookies[1],
+        cookies[3],
+        'p=1; Path=/',
+        'added=2',
+      ])
+      expect(applyCookieControls(cookies, { overwrite: { sid: 'x' } })).toEqual([
+        cookies[2],
+        cookies[3],
+        'sid=x',
+      ])
+    })
+    it('must overwrite with a callback over the record of cookies', () => {
       expect(
-        applyProxyControls(new CookiesIterable(cookies), {
-          allow: ['cookie-name-1'],
+        applyCookieControls(cookies, {
+          overwrite: (data) => {
+            const { p: _dropped, ...rest } = data
+            return { ...rest, d: `${rest.d}; Secure` }
+          },
         }),
-      ).toEqual({
-        'cookie-name-1': 'my%20value%201; Expires=Tue, 03 Jan 2023 00:00:00 GMT',
-      })
+      ).toEqual([cookies[0], cookies[1], `${cookies[3]}; Secure`])
     })
   })
 })
