@@ -326,7 +326,7 @@ A schema (`TWorkflowSchema<T>`) is an array; each item is one of:
 
 - `'step-id'` -- string shorthand for a step reference.
 - `{ id, input?, condition? }` -- step reference with static input and/or condition.
-- `{ steps, condition?, while? }` -- subflow: nested schema, optionally conditional or looped.
+- `{ steps, condition?, while?, maxRounds? }` -- subflow: nested schema, optionally conditional or looped.
 - `{ break: cond }` / `{ continue: cond }` -- loop controls (mutually exclusive).
 
 Conditions are either string expressions (evaluated against the context, see below) or
@@ -391,6 +391,7 @@ app.flow('retry-flow', [
 
 Loop constructs:
 - `while` -- condition string evaluated before each iteration (not again when a paused iteration resumes)
+- `maxRounds` -- rounds one run may take without a pause (default 10,000); one more throws, so an endless loop fails instead of hanging the process. A resume counts from zero
 - `break` -- condition string; if truthy, exits the loop
 - `continue` -- condition string; if truthy, skips to next iteration
 

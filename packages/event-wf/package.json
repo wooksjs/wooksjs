@@ -40,7 +40,7 @@
     "build": "rolldown -c ../../rolldown.config.mjs"
   },
   "dependencies": {
-    "@prostojs/wf": "^0.3.5"
+    "@prostojs/wf": "^0.3.6"
   },
   "devDependencies": {
     "@wooksjs/event-core": "workspace:^",

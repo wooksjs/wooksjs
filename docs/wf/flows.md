@@ -110,6 +110,8 @@ app.flow('retry-until-success', [
 
 The subflow repeats until `attempts >= 3` or `success` becomes truthy.
 
+A loop may run 10,000 rounds without pausing for input; one more fails the run, so a loop that never ends cannot hang the server. Set `maxRounds` next to `while` for a loop that needs more. A resume counts from zero.
+
 ### `break` — Exit a Loop Early
 
 ```ts
