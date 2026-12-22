@@ -1,3 +1,16 @@
+## [0.8.15](https://github.com/wooksjs/wooksjs/compare/v0.8.14...v0.8.15) (2026-12-22)
+
+
+### Bug Fixes
+
+* **event-cli:** positional arguments stay as typed ([5067cb5](https://github.com/wooksjs/wooksjs/commit/5067cb5ffa1ebdadb1ab846f791c5940dde2d5a9))
+* **event-http:** refused bodies, response headers, compressed bodies, failed file streams ([33a604b](https://github.com/wooksjs/wooksjs/commit/33a604b7ec69b591b110ef1524010fb707cbbe67))
+* **event-ws:** hostile frames cannot end the process, early messages are held, close() is final ([ac3f13c](https://github.com/wooksjs/wooksjs/commit/ac3f13c8cfaa7c5070607f20992d9f5d2530d2bb))
+* **http-body:** repeated multipart names, quoted boundary, empty and JSON parts ([e8dddba](https://github.com/wooksjs/wooksjs/commit/e8dddbace73157122e572ffcd8490cdac8ddbbdd))
+* **http-proxy:** stream uploads, pass redirects through, forward only allowed headers and cookies ([7c00d81](https://github.com/wooksjs/wooksjs/commit/7c00d817862df631d63a58152a0265b050b2a932))
+* **http-static:** directory redirect stays on the host, growing and broken files, root base dir ([f2b0966](https://github.com/wooksjs/wooksjs/commit/f2b09660dad056ad4fa659d11bea87583a3ff443))
+* **wooks:** route params belong to their own event ([315e2be](https://github.com/wooksjs/wooksjs/commit/315e2bedadbfe1d2aea85881611df643661d2fbf))
+* **ws-client:** shared subscriptions per path, listeners may change while an event fires ([85254e2](https://github.com/wooksjs/wooksjs/commit/85254e24417b60aa390d10a8385cf384a80c0104))
 ## [0.8.14](https://github.com/wooksjs/wooksjs/compare/v0.8.13...v0.8.14) (2026-12-07)
 
 
