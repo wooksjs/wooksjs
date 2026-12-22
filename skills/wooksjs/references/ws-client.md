@@ -81,6 +81,7 @@ RPC call. Auto-generate a correlation ID. Reject with `WsClientError` on timeout
 - Reject with `WsClientError(503)` if not connected
 - Reject with `WsClientError(408)` on timeout (default: 10s)
 - Reject with `WsClientError(code, message)` if the server replies with an `error`
+- Reject with the serializer's error if `data` cannot be serialized (never throws synchronously)
 - Resolve with `reply.data` typed as `T`
 
 ```ts
@@ -97,6 +98,8 @@ Subscribe to a server path:
 4. Return an unsubscribe function that:
    - Remove the stored subscription
    - Send `{ event: 'unsubscribe', path }` (fire-and-forget) if still connected
+
+Several subscribers can share a path: the subscription is kept (and resubscribed) until the last unsubscribe function is called; only that one sends `unsubscribe`.
 
 ```ts
 const unsub = await client.subscribe('/chat/rooms/lobby')
@@ -250,7 +253,7 @@ When disconnected and reconnect is enabled:
 
 ### Auto-resubscribe
 
-Subscriptions created via `subscribe()` are stored as `Map<path, data>`. On successful reconnect, the client calls `call('subscribe', path, data)` for each stored subscription. Failures are silently caught and retry on the next reconnect.
+Subscriptions created via `subscribe()` are stored per path with the `data` of the latest successful `subscribe()`. On successful reconnect, the client calls `call('subscribe', path, data)` for each stored subscription. Failures are silently caught and retry on the next reconnect.
 
 Order on reconnect: reset backoff → flush queued sends → initiate `subscribe` RPCs → fire `onOpen` handlers. Subscribe RPCs are in-flight (not yet confirmed) when `onOpen` runs.
 
@@ -376,7 +379,7 @@ console.log(response.roomId)
 | 13 | Wildcard `*` is **suffix-only** (`/path/*`) — not glob/regex. Event type must match exactly. |
 | 14 | Each push is checked against all wildcard patterns (linear scan) — prefer exact paths when known. |
 | 15 | `params` comes from the server's router extraction — client does NOT parse path params. |
-| 16 | Unmatched pushes silently dropped. Handlers run sync in iteration order. |
+| 16 | Unmatched pushes silently dropped. Handlers run sync in registration order; a handler may unregister itself or others while running. |
 
 Usage tips:
 - Enable `reconnect` in production. Set `maxRetries` for give-up scenarios (e.g. auth failures).

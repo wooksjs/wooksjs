@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { WsClient } from '../ws-client'
 import { WsClientError } from '../ws-client-error'
@@ -144,6 +144,40 @@ describe('WsClient', () => {
     })
   })
 
+  describe('lifecycle listeners changing during an event', () => {
+    const events = [
+      ['onOpen', () => lastMock().simulateOpen()],
+      ['onClose', () => lastMock().simulateClose()],
+      ['onError', () => lastMock().simulateError()],
+    ] as const
+
+    it.each(events)('%s must call the next handler after one removed itself', (method, fire) => {
+      const client = new WsClient('ws://localhost:3000', { _WebSocket: createMockWsClass() })
+      const calls: string[] = []
+      const off = client[method](() => {
+        calls.push('once')
+        off()
+      })
+      client[method](() => calls.push('two'))
+
+      fire()
+      expect(calls).toEqual(['once', 'two'])
+    })
+
+    it('must call a function registered twice twice, and unregister one at a time', () => {
+      const client = new WsClient('ws://localhost:3000', { _WebSocket: createMockWsClass() })
+      const handler = vi.fn()
+      const off = client.onError(handler)
+      client.onError(handler)
+
+      lastMock().simulateError()
+      expect(handler).toHaveBeenCalledTimes(2)
+      off()
+      lastMock().simulateError()
+      expect(handler).toHaveBeenCalledTimes(3)
+    })
+  })
+
   describe('send()', () => {
     it('must send fire-and-forget message', () => {
       const MockWs = createMockWsClass()
@@ -228,6 +262,18 @@ describe('WsClient', () => {
 
       await expect(promise).rejects.toThrow(WsClientError)
       await expect(promise).rejects.toMatchObject({ code: 403, message: 'Forbidden' })
+    })
+
+    it('must reject, not throw, when data cannot be serialized', async () => {
+      const client = new WsClient('ws://localhost:3000', { _WebSocket: createMockWsClass() })
+      lastMock().simulateOpen()
+
+      let promise!: Promise<unknown>
+      expect(() => {
+        promise = client.call('rpc', '/x', 1n)
+      }).not.toThrow()
+      await expect(promise).rejects.toThrow(TypeError)
+      expect(lastMock().sent).toHaveLength(0)
     })
 
     it('must reject when not connected', async () => {
@@ -395,6 +441,96 @@ describe('WsClient', () => {
 
       lastMock().simulateMessage(JSON.stringify({ id: sent.id, data: {} }))
       await promise
+    })
+  })
+
+  describe('several subscribers to one path', () => {
+    const frames = () =>
+      lastMock()
+        .sent.map((raw) => JSON.parse(raw))
+        .map(({ event, data }) => (data === undefined ? event : [event, data]))
+    const replyToLast = (reply: object) => {
+      const { id } = JSON.parse(lastMock().sent.at(-1)!)
+      lastMock().simulateMessage(JSON.stringify({ id, ...reply }))
+    }
+    function connect() {
+      const client = new WsClient('ws://localhost:3000', {
+        _WebSocket: createMockWsClass(),
+        reconnect: { enabled: true, baseDelay: 100 },
+      })
+      lastMock().simulateOpen()
+      return client
+    }
+    async function subscribe(client: WsClient, data?: unknown) {
+      const promise = client.subscribe('/room', data)
+      replyToLast({ data: null })
+      return promise
+    }
+    function reconnect() {
+      lastMock().simulateClose(1006)
+      vi.advanceTimersByTime(100)
+      lastMock().simulateOpen()
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('must unsubscribe on the server when the last one leaves', async () => {
+      const client = connect()
+      const offA = await subscribe(client)
+      const offB = await subscribe(client)
+
+      offA()
+      offA() // a second call does not count for B
+      expect(frames()).toEqual(['subscribe', 'subscribe'])
+      reconnect()
+      expect(frames()).toEqual(['subscribe'])
+
+      offB()
+      expect(frames()).toEqual(['subscribe', 'unsubscribe'])
+      reconnect()
+      expect(frames()).toEqual([])
+    })
+
+    it('must keep the path subscribed when one leaves while another is subscribing', async () => {
+      const client = connect()
+      const offA = await subscribe(client)
+      const pending = client.subscribe('/room', { b: 1 })
+      offA()
+      replyToLast({ data: null })
+      await pending
+
+      expect(frames()).toEqual(['subscribe', ['subscribe', { b: 1 }]])
+      reconnect()
+      expect(frames()).toEqual([['subscribe', { b: 1 }]])
+    })
+
+    it('must not keep a rejected subscription, nor drop the one before it', async () => {
+      const client = connect()
+      const offA = await subscribe(client, { a: 1 })
+      const pending = client.subscribe('/room', { b: 1 })
+      replyToLast({ error: { code: 403, message: 'no' } })
+      await expect(pending).rejects.toMatchObject({ code: 403 })
+
+      reconnect()
+      expect(frames()).toEqual([['subscribe', { a: 1 }]])
+      offA()
+      expect(frames()).toEqual([['subscribe', { a: 1 }], 'unsubscribe'])
+    })
+
+    it('must send nothing after the only subscription was rejected', async () => {
+      const client = connect()
+      const pending = client.subscribe('/room')
+      replyToLast({ error: { code: 403, message: 'no' } })
+      await expect(pending).rejects.toMatchObject({ code: 403 })
+
+      expect(frames()).toEqual(['subscribe'])
+      reconnect()
+      expect(frames()).toEqual([])
     })
   })
 

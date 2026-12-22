@@ -2,7 +2,7 @@
 
 /** Client-to-server message. */
 export interface WsClientMessage {
-  /** Event type — used as the router method on the server. */
+  /** Event type, as registered with `onMessage()` on the server. */
   event: string
   /** Route path (always concrete, never a pattern). */
   path: string

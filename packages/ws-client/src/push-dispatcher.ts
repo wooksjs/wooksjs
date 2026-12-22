@@ -1,3 +1,4 @@
+import { addListener, eachListener } from './listeners'
 import type { WsClientPushEvent, WsPushHandler, WsPushMessage } from './types'
 
 interface WildcardListener {
@@ -9,9 +10,9 @@ interface WildcardListener {
 /** Dispatches server push messages to registered client-side listeners. */
 export class PushDispatcher {
   /** Exact match: key = "event:path", value = set of handlers. */
-  private readonly exact = new Map<string, Set<WsPushHandler>>()
+  private readonly exact = new Map<string, Set<{ listener: WsPushHandler }>>()
   /** Wildcard listeners (path ends with "*"). */
-  private readonly wildcards: WildcardListener[] = []
+  private readonly wildcards = new Set<WildcardListener>()
 
   /**
    * Register a push listener. Returns an unregister function.
@@ -25,13 +26,10 @@ export class PushDispatcher {
     if (pathPattern.endsWith('*')) {
       const prefix = pathPattern.slice(0, -1)
       const entry: WildcardListener = { event, prefix, handler: h }
-      this.wildcards.push(entry)
+      this.wildcards.add(entry)
 
       return () => {
-        const idx = this.wildcards.indexOf(entry)
-        if (idx !== -1) {
-          this.wildcards.splice(idx, 1)
-        }
+        this.wildcards.delete(entry)
       }
     }
 
@@ -41,11 +39,12 @@ export class PushDispatcher {
       set = new Set()
       this.exact.set(key, set)
     }
-    set.add(h)
+    const remove = addListener(set, h)
 
     return () => {
-      set!.delete(h)
-      if (set!.size === 0) {
+      remove()
+      // The path may have a newer set by now, when this is not the first call
+      if (set.size === 0 && this.exact.get(key) === set) {
         this.exact.delete(key)
       }
     }
@@ -64,22 +63,22 @@ export class PushDispatcher {
     const key = `${msg.event}:${msg.path}`
     const exactSet = this.exact.get(key)
     if (exactSet) {
-      for (const handler of exactSet) {
-        handler(pushEvent)
-      }
+      eachListener(exactSet, ({ listener }) => {
+        listener(pushEvent)
+      })
     }
 
     // 2. Wildcard match (linear scan — expected to be small)
-    for (const { event, prefix, handler } of this.wildcards) {
+    eachListener(this.wildcards, ({ event, prefix, handler }) => {
       if (msg.event === event && msg.path.startsWith(prefix)) {
         handler(pushEvent)
       }
-    }
+    })
   }
 
   /** Remove all listeners. */
   clear(): void {
     this.exact.clear()
-    this.wildcards.length = 0
+    this.wildcards.clear()
   }
 }

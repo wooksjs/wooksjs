@@ -6,12 +6,22 @@ import type {
   WsReplyMessage,
 } from './types'
 import { WsClientError } from './ws-client-error'
+import { addListener, eachListener } from './listeners'
 import { RpcTracker } from './rpc-tracker'
 import { PushDispatcher } from './push-dispatcher'
 import { MessageQueue } from './message-queue'
 import { ReconnectController, normalizeReconnectConfig } from './reconnect'
 
 const DEFAULT_RPC_TIMEOUT = 10_000
+
+interface Subscription {
+  /** Data of the latest confirmed `subscribe()`, sent again on reconnect. */
+  data: unknown
+  /** `subscribe()` calls not yet unsubscribed; the last one out unsubscribes on the server. */
+  count: number
+  /** The server confirmed at least one of them. */
+  confirmed: boolean
+}
 
 type WsConstructor = new (url: string, protocols?: string | string[]) => WebSocket
 
@@ -43,13 +53,13 @@ export class WsClient {
   private readonly queue: MessageQueue
   private readonly reconnector: ReconnectController
 
-  /** Active subscriptions for auto-resubscribe: path → data. */
-  private readonly subscriptions = new Map<string, unknown>()
+  /** Active subscriptions by path, for auto-resubscribe. */
+  private readonly subscriptions = new Map<string, Subscription>()
 
-  private readonly openHandlers: Array<() => void> = []
-  private readonly closeHandlers: Array<(code: number, reason: string) => void> = []
-  private readonly errorHandlers: Array<(error: Event) => void> = []
-  private readonly reconnectHandlers: Array<(attempt: number) => void> = []
+  private readonly openHandlers = new Set<{ listener: () => void }>()
+  private readonly closeHandlers = new Set<{ listener: (code: number, reason: string) => void }>()
+  private readonly errorHandlers = new Set<{ listener: (error: Event) => void }>()
+  private readonly reconnectHandlers = new Set<{ listener: (attempt: number) => void }>()
 
   private closed = false
 
@@ -87,7 +97,10 @@ export class WsClient {
     }
   }
 
-  /** RPC with auto-generated correlation ID. Rejects when not connected. */
+  /**
+   * RPC with auto-generated correlation ID. Rejects when not connected, and with the serializer's
+   * error when `data` cannot be serialized.
+   */
   call<T = unknown>(event: string, path: string, data?: unknown): Promise<T> {
     if (!this.isOpen()) {
       return Promise.reject(new WsClientError(503, 'Not connected'))
@@ -98,20 +111,42 @@ export class WsClient {
     if (data !== undefined) {
       msg.data = data
     }
-    this.ws!.send(this.serializer(msg))
+    try {
+      this.ws!.send(this.serializer(msg))
+    } catch (error) {
+      return Promise.reject(error as Error)
+    }
 
     return this.rpc.track(id, this.rpcTimeout) as Promise<T>
   }
 
-  /** Subscribe to a path. Returns an unsubscribe function. Auto-resubscribes on reconnect. */
+  /**
+   * Subscribe to a path. Returns an unsubscribe function. Auto-resubscribes on reconnect.
+   * A path can be subscribed to several times: the server is told to unsubscribe when the last
+   * subscriber leaves.
+   */
   async subscribe(path: string, data?: unknown): Promise<() => void> {
-    await this.call('subscribe', path, data)
-    this.subscriptions.set(path, data)
+    let subscription = this.subscriptions.get(path)
+    if (!subscription) {
+      subscription = { data, count: 0, confirmed: false }
+      this.subscriptions.set(path, subscription)
+    }
+    // Counted before the reply, so that another subscriber leaving meanwhile does not end this one
+    subscription.count++
+    try {
+      await this.call('subscribe', path, data)
+    } catch (error) {
+      this.release(path, subscription)
+      throw error
+    }
+    subscription.data = data
+    subscription.confirmed = true
 
+    let active = true
     return () => {
-      this.subscriptions.delete(path)
-      if (this.isOpen()) {
-        this.send('unsubscribe', path)
+      if (active) {
+        active = false
+        this.release(path, subscription)
       }
     }
   }
@@ -137,49 +172,36 @@ export class WsClient {
 
   /** Register a handler called when the WebSocket connection opens. Returns an unregister function. */
   onOpen(handler: () => void): () => void {
-    this.openHandlers.push(handler)
-    return () => {
-      const idx = this.openHandlers.indexOf(handler)
-      if (idx !== -1) {
-        this.openHandlers.splice(idx, 1)
-      }
-    }
+    return addListener(this.openHandlers, handler)
   }
 
   /** Register a handler called when the WebSocket connection closes. Returns an unregister function. */
   onClose(handler: (code: number, reason: string) => void): () => void {
-    this.closeHandlers.push(handler)
-    return () => {
-      const idx = this.closeHandlers.indexOf(handler)
-      if (idx !== -1) {
-        this.closeHandlers.splice(idx, 1)
-      }
-    }
+    return addListener(this.closeHandlers, handler)
   }
 
   /** Register a handler called on WebSocket errors. Returns an unregister function. */
   onError(handler: (error: Event) => void): () => void {
-    this.errorHandlers.push(handler)
-    return () => {
-      const idx = this.errorHandlers.indexOf(handler)
-      if (idx !== -1) {
-        this.errorHandlers.splice(idx, 1)
-      }
-    }
+    return addListener(this.errorHandlers, handler)
   }
 
   /** Register a handler called before each reconnection attempt. Returns an unregister function. */
   onReconnect(handler: (attempt: number) => void): () => void {
-    this.reconnectHandlers.push(handler)
-    return () => {
-      const idx = this.reconnectHandlers.indexOf(handler)
-      if (idx !== -1) {
-        this.reconnectHandlers.splice(idx, 1)
-      }
-    }
+    return addListener(this.reconnectHandlers, handler)
   }
 
   // ── Private ─────────────────────────────────────────────
+
+  private release(path: string, subscription: Subscription): void {
+    subscription.count--
+    if (subscription.count > 0) {
+      return
+    }
+    this.subscriptions.delete(path)
+    if (subscription.confirmed && this.isOpen()) {
+      this.send('unsubscribe', path)
+    }
+  }
 
   private isOpen(): boolean {
     return this.ws !== null && this.ws.readyState === 1 // WebSocket.OPEN
@@ -197,31 +219,31 @@ export class WsClient {
       this.reconnector.reset()
       this.queue.flush((data) => ws.send(data))
       this.resubscribe()
-      for (const h of this.openHandlers) {
-        h()
-      }
+      eachListener(this.openHandlers, ({ listener }) => {
+        listener()
+      })
     })
 
     ws.addEventListener('close', (ev: CloseEvent) => {
       this.rpc.rejectAll(503, 'Connection lost')
-      for (const h of this.closeHandlers) {
-        h(ev.code, ev.reason ?? '')
-      }
+      eachListener(this.closeHandlers, ({ listener }) => {
+        listener(ev.code, ev.reason ?? '')
+      })
 
       if (!this.closed && this.reconnector.enabled) {
         this.reconnector.schedule(() => {
-          for (const h of this.reconnectHandlers) {
-            h(this.reconnector.currentAttempt)
-          }
+          eachListener(this.reconnectHandlers, ({ listener }) => {
+            listener(this.reconnector.currentAttempt)
+          })
           this.connect()
         })
       }
     })
 
     ws.addEventListener('error', (ev: Event) => {
-      for (const h of this.errorHandlers) {
-        h(ev)
-      }
+      eachListener(this.errorHandlers, ({ listener }) => {
+        listener(ev)
+      })
     })
 
     ws.addEventListener('message', (ev: MessageEvent) => {
@@ -248,10 +270,12 @@ export class WsClient {
   }
 
   private resubscribe(): void {
-    for (const [path, data] of this.subscriptions) {
-      this.call('subscribe', path, data).catch(() => {
-        // Swallow — will retry on next reconnect
-      })
+    for (const [path, { data, confirmed }] of this.subscriptions) {
+      if (confirmed) {
+        this.call('subscribe', path, data).catch(() => {
+          // Swallow — will retry on next reconnect
+        })
+      }
     }
   }
 }

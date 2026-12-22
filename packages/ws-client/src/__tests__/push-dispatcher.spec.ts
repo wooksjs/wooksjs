@@ -130,6 +130,86 @@ describe('PushDispatcher', () => {
     })
   })
 
+  describe.each(['/chat/*', '/chat/lobby'])('listeners changing during a dispatch (%s)', (path) => {
+    const push = { event: 'message', path: '/chat/lobby' }
+
+    it('must call the next listener after one removed itself', () => {
+      const dispatcher = new PushDispatcher()
+      const calls: string[] = []
+      const off = dispatcher.on('message', path, () => {
+        calls.push('once')
+        off()
+      })
+      dispatcher.on('message', path, () => calls.push('b'))
+      dispatcher.on('message', path, () => calls.push('c'))
+
+      dispatcher.dispatch(push)
+      dispatcher.dispatch(push)
+
+      expect(calls).toEqual(['once', 'b', 'c', 'b', 'c'])
+    })
+
+    it('must not remove a newer listener when an unregister function is called again', () => {
+      const dispatcher = new PushDispatcher()
+      const handler = vi.fn()
+      const off = dispatcher.on('message', path, handler)
+      off()
+      const offNewer = dispatcher.on('message', path, handler)
+      off()
+
+      dispatcher.dispatch(push)
+      expect(handler).toHaveBeenCalledOnce()
+      offNewer()
+      dispatcher.dispatch(push)
+      expect(handler).toHaveBeenCalledOnce()
+    })
+
+    it('must count one function registered twice as two listeners', () => {
+      const dispatcher = new PushDispatcher()
+      const handler = vi.fn()
+      const off = dispatcher.on('message', path, handler)
+      dispatcher.on('message', path, handler)
+
+      dispatcher.dispatch(push)
+      expect(handler).toHaveBeenCalledTimes(2)
+      off()
+      dispatcher.dispatch(push)
+      expect(handler).toHaveBeenCalledTimes(3)
+    })
+
+    it('must not call a listener another one removed', () => {
+      const dispatcher = new PushDispatcher()
+      const removed = vi.fn()
+      dispatcher.on('message', path, () => {
+        off()
+      })
+      const off = dispatcher.on('message', path, removed)
+
+      dispatcher.dispatch(push)
+
+      expect(removed).not.toHaveBeenCalled()
+    })
+
+    it('must call a listener that registers itself again once per push', () => {
+      const dispatcher = new PushDispatcher()
+      dispatcher.on('message', path, () => {})
+      let calls = 0
+      const handler = () => {
+        off()
+        // guards the test against an endless dispatch
+        if (++calls < 10) {
+          off = dispatcher.on('message', path, handler)
+        }
+      }
+      let off = dispatcher.on('message', path, handler)
+
+      dispatcher.dispatch(push)
+      expect(calls).toBe(1)
+      dispatcher.dispatch(push)
+      expect(calls).toBe(2)
+    })
+  })
+
   it('must clear all listeners', () => {
     const dispatcher = new PushDispatcher()
     const h1 = vi.fn()
