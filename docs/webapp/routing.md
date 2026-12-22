@@ -112,7 +112,7 @@ To define a parameter (wildcard) as optional, simply add `?` at the end.
 app.get('/api/vars/:optionalKey?', () => 'ok')
 
 // Optional wildcard
-app.get('/api/vars/:*?', () => 'ok')
+app.get('/api/vars/*?', () => 'ok')
 
 // Several optional parameters
 app.get('/api/vars/:v1/:v2?/:v3?', () => 'ok')

@@ -130,11 +130,12 @@ export class Wooks {
   ): TWooksHandler[] | null {
     const ci = getContextInjector()
     if (match) {
-      ctx.set(routeParamsKey, match.ctx.params || {})
+      // Own slot: a write through to a parent's params would be shared by its concurrent events
+      ctx.setOwn(routeParamsKey, match.ctx.params || {})
       ci?.hook(method, 'Handler:routed', match.route.path)
       return match.route.handlers
     }
-    ctx.set(routeParamsKey, {})
+    ctx.setOwn(routeParamsKey, {})
     ci?.hook(method, 'Handler:not_found')
     return null
   }
