@@ -98,6 +98,18 @@ Under the hood this calls `logger.createTopic(topic)` on the context's logger. I
 - `useLogger('topic')` returns a child logger scoped to that topic.
 - You can also import `useLogger` from `'wooks'` — it is re-exported for convenience.
 
+## What Wooks Logs Itself
+
+Wooks writes its own messages to the logger you pass as `logger`, so your transports decide how they are formatted, filtered and where they go. In the HTTP adapter, messages about one request name its method and path without the query string, which can carry tokens:
+
+| Level   | Message                                          | When                                                                            |
+| ------- | ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `error` | `Uncaught route handler exception: GET /orders`  | A handler throws something that is not an `HttpError`; the error is the 2nd argument |
+| `error` | `Upgrade handler error: GET /ws`                 | An `upgrade()` handler throws or rejects; the error is the 2nd argument         |
+| `debug` | `404 Not found: GET /nope`                       | No route matched                                                                |
+
+The path is logged as received: keep secrets out of path segments. To log more about a failed request, read it in your own handler or error handling with `useRequest()`.
+
 ## Logging Levels and Methods
 
 `@prostojs/logger` supports multiple log levels, each corresponding to a method on the logger:

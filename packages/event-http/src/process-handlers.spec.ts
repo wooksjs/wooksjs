@@ -80,7 +80,7 @@ describe('async handler results', () => {
     expect(result).toBe(c.error)
     if (c.logged) {
       expect(logger.error).toHaveBeenCalledTimes(1)
-      expect(logger.error).toHaveBeenCalledWith('Uncaught route handler exception: /fail', c.error)
+      expect(logger.error).toHaveBeenCalledWith('Uncaught route handler exception: GET /fail', c.error)
     } else {
       expect(logger.error).not.toHaveBeenCalled()
     }
@@ -104,7 +104,7 @@ describe('async handler results', () => {
     const { result } = await run(app, '/bad-body')
     expect(result).toBeInstanceOf(Error)
     expect((result as Error).message).toBe('Unsupported body format "symbol"')
-    expect(logger.error).toHaveBeenCalledWith('Uncaught route handler exception: /bad-body', result)
+    expect(logger.error).toHaveBeenCalledWith('Uncaught route handler exception: GET /bad-body', result)
   })
 })
 
@@ -144,7 +144,7 @@ describe('multiple async handlers', () => {
     expect(status).toBe(409)
     expect(result).toBe(last)
     expect(logger.error).toHaveBeenCalledTimes(1)
-    expect(logger.error).toHaveBeenCalledWith('Uncaught route handler exception: /chain', first)
+    expect(logger.error).toHaveBeenCalledWith('Uncaught route handler exception: GET /chain', first)
   })
 
   it('continues through several async handlers until one succeeds', async () => {

@@ -439,7 +439,7 @@ export class WooksHttp extends WooksAdapterBase {
         } else if (notFoundHandler) {
           return this.processAndCatch([notFoundHandler as TWooksHandler], ctx, response)
         } else {
-          this.logger.debug(`404 Not found (${method})${url}`)
+          this.logger.debug(`404 Not found: ${requestLabel(req)}`)
           const error = new HttpError(404)
           this.respondError(error, response, ctx)
           return error
@@ -501,7 +501,7 @@ export class WooksHttp extends WooksAdapterBase {
         ) {
           ;(result as Promise<unknown>).catch((error) => {
             this.logger.error(
-              `Upgrade handler error: ${ctx.get(httpKind.keys.req)?.url || ''}`,
+              `Upgrade handler error: ${requestLabel(ctx.get(httpKind.keys.req))}`,
               error,
             )
             socket.destroy()
@@ -513,7 +513,7 @@ export class WooksHttp extends WooksAdapterBase {
       } catch (error) {
         if (!(error instanceof HttpError)) {
           this.logger.error(
-            `Upgrade handler error: ${ctx.get(httpKind.keys.req)?.url || ''}`,
+            `Upgrade handler error: ${requestLabel(ctx.get(httpKind.keys.req))}`,
             error,
           )
         }
@@ -565,7 +565,7 @@ export class WooksHttp extends WooksAdapterBase {
       } catch (error) {
         if (!(error instanceof HttpError)) {
           this.logger.error(
-            `Uncaught route handler exception: ${ctx.get(httpKind.keys.req)?.url || ''}`,
+            `Uncaught route handler exception: ${requestLabel(ctx.get(httpKind.keys.req))}`,
             error,
           )
         }
@@ -597,7 +597,7 @@ export class WooksHttp extends WooksAdapterBase {
       } catch (error) {
         if (!(error instanceof HttpError)) {
           this.logger.error(
-            `Uncaught route handler exception: ${ctx.get(httpKind.keys.req)?.url || ''}`,
+            `Uncaught route handler exception: ${requestLabel(ctx.get(httpKind.keys.req))}`,
             error,
           )
         }
@@ -853,6 +853,11 @@ export class WooksHttp extends WooksAdapterBase {
 }
 
 const NO_BODY = Buffer.alloc(0)
+
+/** `GET /path` for log messages — never the query string, which can carry tokens. */
+function requestLabel(req: IncomingMessage | undefined): string {
+  return req ? `${req.method || ''} ${(req.url || '').split('?', 1)[0]}` : ''
+}
 
 /** The connection peer of a programmatic `fetch()`, when the runtime knows it. */
 export interface TFetchPeer {
