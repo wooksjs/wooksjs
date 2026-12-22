@@ -12,6 +12,15 @@ const ogUrl = 'https://wooks.moost.org'
 // const commitRef = process.env.COMMIT_REF?.slice(0, 8) || 'dev'
 
 export default defineConfig({
+    cleanUrls: true,
+    sitemap: { hostname: 'https://wooks.moost.org' },
+    // One address per page for search engines: the same as in the sitemap.
+    transformHead: ({ pageData }) => {
+        if (pageData.isNotFound) return []
+        const path = pageData.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
+        return [['link', { rel: 'canonical', href: `https://wooks.moost.org/${path}` }]]
+    },
+
     lang: 'en-US',
     title: ' ',
     description: 'Composables for Node.js',

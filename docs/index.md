@@ -1,8 +1,8 @@
 ---
 layout: home
 
-title: Wooks
-titleTemplate: Home | :title
+title: 'Wooks: composable event framework for Node.js'
+titleTemplate: false
 themeConfig:
     logo: ''
 # hero:
