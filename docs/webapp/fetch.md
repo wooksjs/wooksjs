@@ -59,6 +59,8 @@ const res = await app.fetch(
 )
 ```
 
+The request body goes through the same [size limits and decompression](./composables/request.md#body-size-limits) as one received over a socket.
+
 Both methods return a standard `Response` object with status, headers, and body — or `null` if no route matched (see [Unmatched Routes](#unmatched-routes)).
 
 ## SSR Header Forwarding
@@ -284,7 +286,7 @@ app.attachServer(server)
 server.listen(3000)
 ```
 
-When you create the server yourself, call `app.attachServer(server)` so `app.close()` can stop it — `app.getServer()` returns the attached server later. If your app registers WebSocket upgrade routes, also wire the upgrade event: `server.on('upgrade', app.getUpgradeCb())`.
+When you create the server yourself, call `app.attachServer(server)` so `app.close()` can stop it — `app.getServer()` returns the attached server later. If your app registers WebSocket upgrade routes, also wire the upgrade event: `server.on('upgrade', app.getUpgradeCb())` (`app.hasUpgradeHandler()` tells whether one is registered).
 
 When `onNoMatch` is provided, it takes priority over the `onNotFound` option. This means you can use both — `onNotFound` handles 404s for standalone server mode, while `onNoMatch` bypasses it for middleware integration.
 

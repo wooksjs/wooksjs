@@ -1,7 +1,8 @@
-import { cached, defineWook, useEventId } from '@wooksjs/event-core'
+import { cached, defineWook, key, useEventId } from '@wooksjs/event-core'
 import type { EventContext } from '@wooksjs/event-core'
 import { Buffer } from 'buffer'
 import type { IncomingMessage } from 'http'
+import { Readable } from 'stream'
 
 import {
   compressors,
@@ -12,6 +13,7 @@ import {
 import { HttpError } from '../errors'
 import { getHttpAppConfig } from '../http-config'
 import { httpKind } from '../http-kind'
+import type { HttpResponse } from '../response/http-response'
 import { normalizeAddress, resolveForwarded } from '../utils/proxy'
 import type { TForwardedInfo, TForwardedIssue, TTrustProxyFn } from '../utils/proxy'
 
@@ -24,6 +26,12 @@ export const DEFAULT_LIMITS = {
   maxRatio: 100, // 100× expansion
   readTimeoutMs: 10_000, // 10 s
 } as const
+
+/** More stacked `Content-Encoding`s than this are refused: each one costs a decompressor. */
+const MAX_ENCODINGS = 2
+
+/** How long the rest of a refused body is awaited, after the answer, before the socket is closed. */
+const REFUSED_BODY_LINGER_MS = 5000
 
 const NO_ENCODINGS: readonly string[] = Object.freeze([])
 
@@ -49,17 +57,11 @@ const isCompressedSlot = cached((ctx: EventContext) => {
 
 /**
  * Reads the whole request body with plain stream events (one listener set, one timer).
- * Raw bytes are checked against `upfrontLimit` first, then against `maxInflated`
- * (the same order as the streaming path). A stall longer than `timeoutMs` destroys the
- * request; a premature close or stream error becomes 408. The request is destroyed
- * once reading settles, as async iteration did.
+ * More than `limit` bytes is a 413. A stall longer than `timeoutMs`, a premature close or
+ * a stream error becomes 408. The request is destroyed once read; on a failure it is left to
+ * the caller (see {@link refuseBody}).
  */
-function readRawBody(
-  req: IncomingMessage,
-  upfrontLimit: number,
-  maxInflated: number,
-  timeoutMs: number,
-): Promise<Buffer> {
+function readRawBody(req: IncomingMessage, limit: number, timeoutMs: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let bytes = 0
@@ -73,7 +75,7 @@ function readRawBody(
       return
     }
     let done = false
-    const timer = timeoutMs === 0 ? null : setTimeout(() => req.destroy(), timeoutMs)
+    const timer = timeoutMs === 0 ? null : setTimeout(() => onAbort(), timeoutMs)
     const finish = (error?: HttpError) => {
       if (done) {
         return
@@ -86,21 +88,17 @@ function readRawBody(
       req.off('end', onEnd)
       req.off('error', onAbort)
       req.off('close', onAbort)
-      req.destroy()
       if (error) {
         reject(error)
       } else {
+        req.destroy()
         resolve(chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, bytes))
       }
     }
     const onData = (chunk: Buffer) => {
       bytes += chunk.length
-      if (bytes > upfrontLimit) {
+      if (bytes > limit) {
         finish(new HttpError(413, 'Payload Too Large'))
-        return
-      }
-      if (bytes > maxInflated) {
-        finish(new HttpError(413, 'Inflated body too large'))
         return
       }
       timer?.refresh()
@@ -116,12 +114,86 @@ function readRawBody(
   })
 }
 
+function ignoreChunk(): void {}
+
+/** Reads what still arrives of the body and drops it, whoever was reading it before. */
+function discardRest(req: IncomingMessage): void {
+  // an abandoned async iterator would keep the stream from flowing
+  req.removeAllListeners('readable')
+  req.on('data', ignoreChunk)
+  req.resume()
+}
+
+/**
+ * @internal For a request that may be answered before its body was read to the end: once the
+ * response is over the rest is discarded, so the answer reaches a client that is busy sending and
+ * the connection stays usable. A client that has not finished shortly after is disconnected, and
+ * so is one that asked for `Connection: close`, once it has finished.
+ */
+export function discardBodyAfterResponse(req: IncomingMessage, response: HttpResponse): void {
+  if (req.readableEnded || req.destroyed) {
+    return
+  }
+  let closeWhenDone = false
+  if (!req.complete) {
+    // closing right after the answer resets a client still sending, before it reads the answer:
+    // the connection is kept for now and closed here, when the request has ended
+    const res = response.getRawRes(true)
+    closeWhenDone = !res.shouldKeepAlive
+    res.shouldKeepAlive = true
+  }
+  response.onClose(() => {
+    const timer = setTimeout(() => req.destroy(), REFUSED_BODY_LINGER_MS).unref()
+    const { socket } = req
+    const done = () => {
+      clearTimeout(timer)
+      req.off('close', done)
+      socket.off('close', done)
+      if (closeWhenDone && !socket.destroyed) {
+        socket.end(() => socket.destroy())
+      }
+    }
+    if (req.destroyed) {
+      done()
+      return
+    }
+    req.once('close', done)
+    // an answered request is not closed along with its socket
+    socket.once('close', done)
+    discardRest(req)
+  })
+}
+
+/** The rest of a body `rawBody()` refused is not wanted: discarded from now on. */
+function refuseBody(ctx: EventContext, req: IncomingMessage): void {
+  const response = ctx.get(httpKind.keys.response)
+  if (!response) {
+    req.destroy()
+    return
+  }
+  discardBodyAfterResponse(req, response)
+  if (!req.destroyed) {
+    discardRest(req)
+  }
+}
+
+/** @internal The body as sent, already in memory (an in-process `fetch()`): read instead of `req`. */
+export const receivedBodyKey = key<Buffer>('http.receivedBody')
+
 /** @internal Exported for test pre-seeding — use {@link seedRawBody} instead. */
 export const rawBodySlot = cached(async (ctx: EventContext): Promise<Buffer> => {
   const req = ctx.get(httpKind.keys.req)
+  try {
+    return await readBody(ctx, req)
+  } catch (error) {
+    refuseBody(ctx, req)
+    throw error
+  }
+})
+
+async function readBody(ctx: EventContext, req: IncomingMessage): Promise<Buffer> {
   const encs = ctx.get(contentEncodingsSlot)
   const isZip = ctx.get(isCompressedSlot)
-  const streamable = isZip && encodingSupportsStream(encs)
 
   const limits = ctx.get(httpKind.keys.requestLimits)
   const maxCompressed = limits?.maxCompressed ?? DEFAULT_LIMITS.maxCompressed
@@ -136,98 +208,53 @@ export const rawBodySlot = cached(async (ctx: EventContext): Promise<Buffer> => 
     throw new HttpError(413, 'Payload Too Large')
   }
 
-  /* fast-fail if any encoding is not supported */
+  /* fast-fail if any encoding is not supported, or too many are stacked */
+  if (encs.length > MAX_ENCODINGS) {
+    throw new HttpError(415, 'Too many Content-Encodings')
+  }
   for (const enc of encs) {
     if (!compressors[enc]) {
       throw new HttpError(415, `Unsupported Content-Encoding "${enc}"`)
     }
   }
 
-  if (!streamable) {
-    /* plain (or buffer-only compressed) body: event-based read, then decompress if needed */
-    const raw = await readRawBody(req, upfrontLimit, maxInflated, timeoutMs)
-    if (!isZip) {
-      return raw
-    }
-    const body = await uncompressBody(encs, raw)
-    if (body.byteLength > maxInflated) {
-      throw new HttpError(413, 'Inflated body too large')
-    }
-    /* compression ratio check (zip-bomb mitigation) */
-    if (raw.byteLength > 0 && body.byteLength / raw.byteLength > maxRatio) {
-      throw new HttpError(413, 'Compression ratio too high')
-    }
-    return body
+  const received = ctx.has(receivedBodyKey) ? ctx.get(receivedBodyKey) : undefined
+  if (received && received.byteLength > upfrontLimit) {
+    throw new HttpError(413, 'Payload Too Large')
+  }
+  const raw = received ?? (await readRawBody(req, upfrontLimit, timeoutMs))
+  if (!isZip) {
+    return raw
   }
 
-  /* optional timeout */
-  let timer: NodeJS.Timeout | null = null
-
-  function resetTimer() {
-    if (timeoutMs === 0) {
-      return
-    }
-    clearTimer()
-    timer = setTimeout(() => {
-      clearTimer()
-      req.destroy()
-    }, timeoutMs)
+  const body = await inflate(encs, raw, maxInflated)
+  /* compression ratio check (zip-bomb mitigation) */
+  if (raw.byteLength > 0 && body.byteLength / raw.byteLength > maxRatio) {
+    throw new HttpError(413, 'Compression ratio too high')
   }
-  function clearTimer() {
-    if (timer) {
-      clearTimeout(timer)
-      timer = null
-    }
-  }
+  return body
+}
 
-  /* async generator that reads from req with limits */
-  let rawBytes = 0
-  async function* limitedCompressed(): AsyncIterable<Buffer> {
-    resetTimer()
-    try {
-      for await (const chunk of req) {
-        rawBytes += (chunk as Buffer).length
-        if (rawBytes > upfrontLimit) {
-          req.destroy()
-          throw new HttpError(413, 'Payload Too Large')
-        }
-        resetTimer() // keep-alive
-        yield chunk
-      }
-    } finally {
-      clearTimer()
-    }
-  }
-
-  /* streaming decompression pipeline */
-  const stream = await uncompressBodyStream(encs, limitedCompressed())
-
-  /* collect output while enforcing inflated limits */
+/** Decompresses `raw`, stopping once the output exceeds `maxInflated` (when the codecs stream). */
+async function inflate(encs: readonly string[], raw: Buffer, maxInflated: number): Promise<Buffer> {
   const chunks: Buffer[] = []
-  let inflatedBytes = 0
+  let bytes = 0
   try {
-    for await (const chunk of stream) {
-      inflatedBytes += chunk.length
-      if (inflatedBytes > maxInflated) {
+    const output = encodingSupportsStream(encs)
+      ? await uncompressBodyStream(encs, Readable.from([raw]))
+      : [await uncompressBody(encs, raw)]
+    for await (const chunk of output) {
+      bytes += chunk.byteLength
+      if (bytes > maxInflated) {
         throw new HttpError(413, 'Inflated body too large')
       }
       chunks.push(chunk)
     }
   } catch (error) {
-    // convert generic error from req.destroy() into an HTTP error
-    if (error instanceof HttpError) {
-      throw error
-    } // size limit etc.
-    throw new HttpError(408, 'Request body timeout')
+    throw error instanceof HttpError ? error : new HttpError(400, 'Malformed compressed body')
   }
-
-  /* compression ratio check (zip-bomb mitigation) */
-  if (rawBytes > 0 && inflatedBytes / rawBytes > maxRatio) {
-    throw new HttpError(413, 'Compression ratio too high')
-  }
-
-  return Buffer.concat(chunks) // always decompressed
-})
+  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, bytes)
+}
 
 /** @internal The client as resolved through the app's `trustProxy` (see `resolveForwarded`). */
 export const forwardedSlot = cached((ctx: EventContext): TForwardedInfo => {

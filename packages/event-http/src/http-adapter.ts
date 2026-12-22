@@ -9,7 +9,7 @@ import { Duplex } from 'stream'
 import type { TWooksHandler, TWooksOptions, Wooks, WooksUpgradeHandler } from 'wooks'
 import { WooksAdapterBase } from 'wooks'
 
-import { forwardedSlot, seedRawBody } from './composables/request'
+import { forwardedSlot, receivedBodyKey } from './composables/request'
 import { HttpError } from './errors'
 import { createHttpContext } from './event-http'
 import { httpAppConfigKey } from './http-config'
@@ -272,6 +272,11 @@ export class WooksHttp extends WooksAdapterBase {
     this.wsHandler = handler
   }
 
+  /** Whether a WebSocket upgrade handler is registered, i.e. `getUpgradeCb()` has one to call. */
+  hasUpgradeHandler(): boolean {
+    return this.wsHandler !== undefined
+  }
+
   protected server?: Server
 
   /**
@@ -300,7 +305,7 @@ export class WooksHttp extends WooksAdapterBase {
     listeningListener?: () => void,
   ) {
     const server = (this.server = http.createServer(this.getServerCb() as http.RequestListener))
-    if (this.wsHandler) {
+    if (this.hasUpgradeHandler()) {
       const upgradeCb = this.getUpgradeCb()
       server.on('upgrade', upgradeCb)
     }
@@ -376,6 +381,22 @@ export class WooksHttp extends WooksAdapterBase {
   }
 
   /**
+   * The last answer to a request that failed with `error`: when even that cannot be sent (an
+   * invalid buffered header, say), a plain 500 goes out instead.
+   */
+  private respondError(
+    error: unknown,
+    response: HttpResponse,
+    ctx: EventContext,
+  ): void | Promise<void> {
+    try {
+      return this.respond(error, response, ctx)
+    } catch (sendError) {
+      response.sendFailure(sendError)
+    }
+  }
+
+  /**
    * Returns server callback function
    * that can be passed to any node server:
    * ```js
@@ -420,7 +441,7 @@ export class WooksHttp extends WooksAdapterBase {
         } else {
           this.logger.debug(`404 Not found (${method})${url}`)
           const error = new HttpError(404)
-          this.respond(error, response, ctx)
+          this.respondError(error, response, ctx)
           return error
         }
       })
@@ -436,6 +457,9 @@ export class WooksHttp extends WooksAdapterBase {
     const wsHandler = this.wsHandler
 
     return (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      // Node hands the socket over without an 'error' listener: a client reset while a handler
+      // awaits would be an uncaught exception
+      socket.on('error', () => socket.destroy())
       if (!wsHandler) {
         socket.destroy()
         return
@@ -511,7 +535,7 @@ export class WooksHttp extends WooksAdapterBase {
     if (result !== null && result !== undefined && typeof (result as Promise<unknown>).then === 'function') {
       ;(result as Promise<unknown>).catch((error) => {
         this.logger.error('Internal error, please report', error)
-        this.respond(error, response, ctx)
+        this.respondError(error, response, ctx)
       })
     }
     return result
@@ -546,7 +570,7 @@ export class WooksHttp extends WooksAdapterBase {
           )
         }
         if (isLastHandler) {
-          this.respond(error, response, ctx)
+          this.respondError(error, response, ctx)
           return
         }
       }
@@ -578,7 +602,7 @@ export class WooksHttp extends WooksAdapterBase {
           )
         }
         if (i === handlers.length - 1) {
-          const sent = this.respond(error, response, ctx)
+          const sent = this.respondError(error, response, ctx)
           if (sent) {
             await sent
           }
@@ -687,11 +711,16 @@ export class WooksHttp extends WooksAdapterBase {
       fakeRes, fakeReq, this.logger, this.defaultHeaders, true,
     )
 
-    // Pre-read body if present
-    let bodyBuffer: Buffer | undefined
+    // Pre-read the body as sent: `rawBody()` applies the limits and decodes it. The synthetic
+    // request yields it too, for a handler that streams `useRequest().raw` (a proxy).
+    let received = NO_BODY
     if (request.body) {
-      bodyBuffer = Buffer.from(await request.bytes())
+      const bytes = await request.bytes()
+      received = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      fakeReq.push(received)
     }
+    fakeReq.push(null)
+    fakeReq.complete = true
 
     const requestLimits = this.opts?.requestLimits
 
@@ -708,10 +737,7 @@ export class WooksHttp extends WooksAdapterBase {
           const own = this.resolveLocale
           setLocaleResolver(ctx, () => run(callerCtx, () => useLocale(callerCtx).get()) ?? own?.())
         }
-
-        if (bodyBuffer) {
-          seedRawBody(ctx, bodyBuffer)
-        }
+        ctx.set(receivedBodyKey, received)
 
         let webResponse: Response
         try {
@@ -722,16 +748,16 @@ export class WooksHttp extends WooksAdapterBase {
             // Wait for async handlers to complete
             if (result !== null && result !== undefined && typeof (result as Promise<unknown>).then === 'function') {
               await result.catch((error: unknown) => {
-                if (!response.responded) {
-                  this.respond(error, response, ctx)
-                }
+                this.respondError(error, response, ctx)
               })
             }
           } finally {
             // Emit 'end' then 'close' on the fake request and close the fake response,
             // matching real Node.js HTTP — listeners tied to request completion still fire
             // (the response's completion is reported through `onClose`).
-            fakeReq.emit('end')
+            if (!fakeReq.readableEnded) {
+              fakeReq.emit('end')
+            }
             fakeReq.emit('close')
             fakeReq.destroy()
             fakeRes.destroy()
@@ -825,6 +851,8 @@ export class WooksHttp extends WooksAdapterBase {
     return { result, response }
   }
 }
+
+const NO_BODY = Buffer.alloc(0)
 
 /** The connection peer of a programmatic `fetch()`, when the runtime knows it. */
 export interface TFetchPeer {

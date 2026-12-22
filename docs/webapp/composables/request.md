@@ -149,6 +149,8 @@ app.get('/test', async () => {
 })
 ```
 
+Cookie names are case-sensitive: `getCookie('session')` does not find a cookie named `Session`.
+
 ## Authorization
 
 The `useAuthorization` function provides helpers for working with authorization headers:
@@ -176,6 +178,8 @@ app.get('/test', async () => {
     }
 })
 ```
+
+`basicCredentials()` decodes the credentials as UTF-8 and splits them at the first colon, so a password may contain colons.
 
 Note: `authorization` is a plain string value. All other properties are lazy functions — they compute on first call and cache the result. The `is()` argument is typed as `KnownAuthType` (`'basic' | 'bearer'`), but any other string is also accepted.
 
@@ -220,7 +224,7 @@ Request body reading is protected by configurable limits:
 
 The default values are exported as `DEFAULT_LIMITS` from `@wooksjs/event-http`.
 
-`rawBody()` transparently decompresses `gzip`, `deflate`, and `br` request bodies (including stacked encodings) and always resolves to the decompressed `Buffer`, cached across calls — that is why the `maxInflated` and `maxRatio` limits exist.
+`rawBody()` transparently decompresses `gzip`, `deflate`, and `br` request bodies (up to two stacked encodings) and always resolves to the decompressed `Buffer`, cached across calls — that is why the `maxInflated` and `maxRatio` limits exist.
 
 ### App-level configuration
 
@@ -274,7 +278,13 @@ When a limit is violated, `rawBody()` throws an `HttpError` that the framework r
 | Decompressed body exceeds `maxInflated` | `413` Inflated body too large |
 | Compression ratio exceeds `maxRatio` | `413` Compression ratio too high |
 | Unsupported `Content-Encoding` | `415` Unsupported Content-Encoding |
+| More than two stacked `Content-Encoding`s | `415` Too many Content-Encodings |
+| Body does not decompress | `400` Malformed compressed body |
 | No data received for `readTimeoutMs` (the timer resets on every received chunk) | `408` Request body timeout |
+
+The error reaches the client even while it is still sending: the rest of the body is discarded, and a client that has not finished 5 seconds after the answer is disconnected.
+
+The same limits and decompression apply to a body passed to the programmatic [`app.fetch()`](../fetch.md) (there is no read timeout there: the body is already in memory).
 
 ## Body Parser
 

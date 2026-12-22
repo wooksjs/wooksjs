@@ -66,7 +66,7 @@ describe('HttpResponse.onClose on a real server', () => {
   async function start(setup: (a: TApp) => void, logger = makeLogger()) {
     app = createApp(logger)
     setup(app)
-    await app.listen(0)
+    await app.listen(0, '127.0.0.1')
     const { port } = app.getServer()!.address() as { port: number }
     return { base: `http://127.0.0.1:${port}`, port }
   }
@@ -497,7 +497,7 @@ describe('HttpResponse.onClose for in-process fetch', () => {
       expect(inner).toHaveBeenCalledWith({ finished: true })
       return `<p>${data}</p>`
     })
-    await app.listen(0)
+    await app.listen(0, '127.0.0.1')
     try {
       const { port } = app.getServer()!.address() as { port: number }
       expect(await (await fetch(`http://127.0.0.1:${port}/page`)).text()).toBe('<p>data</p>')

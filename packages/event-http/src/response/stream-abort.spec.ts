@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Wooks } from 'wooks'
 
 import { useRequest } from '../composables/request'
+import { useResponse } from '../composables/response'
 import { createHttpApp } from '../http-adapter'
 
 describe('streamed responses on a real server', () => {
@@ -16,7 +17,7 @@ describe('streamed responses on a real server', () => {
   async function start(setup: (a: ReturnType<typeof createHttpApp>) => void) {
     app = createHttpApp({}, new Wooks())
     setup(app)
-    await app.listen(0)
+    await app.listen(0, '127.0.0.1')
     const { port } = app.getServer()!.address() as { port: number }
     return `http://127.0.0.1:${port}`
   }
@@ -55,6 +56,37 @@ describe('streamed responses on a real server', () => {
       await started.promise
       ac.abort()
       expect(await closed.promise).toBe(true)
+    },
+  )
+
+  it.each(['stream', 'fetch Response'])(
+    'releases a %s returned after the client has gone',
+    async (kind) => {
+      const received = Promise.withResolvers<void>()
+      const gone = Promise.withResolvers<void>()
+      const released = Promise.withResolvers<void>()
+      const base = await start((a) => {
+        a.get('/late', async () => {
+          useResponse().onClose(() => gone.resolve())
+          received.resolve()
+          await gone.promise
+          return kind === 'stream'
+            ? new Readable({
+                read() {},
+                destroy(_error, cb) {
+                  released.resolve()
+                  cb(null)
+                },
+              })
+            : new Response(new ReadableStream({ cancel: () => released.resolve() }))
+        })
+      })
+      const ac = new AbortController()
+      const res = fetch(`${base}/late`, { signal: ac.signal })
+      await received.promise
+      ac.abort()
+      await expect(res).rejects.toThrow()
+      await released.promise
     },
   )
 

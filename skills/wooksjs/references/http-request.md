@@ -55,7 +55,7 @@ Matching getters read the current (possibly overridden) values: `getMaxCompresse
 
 Limit setters use copy-on-write; they do not affect other requests.
 
-Exceeding limits throws `HttpError` automatically rendered to the client: `413` (compressed/inflated size or compression ratio), `415` (unknown Content-Encoding — supported: gzip/deflate/br, plus identity), `408` (read timeout). `setReadTimeoutMs(0)` disables the timeout.
+Exceeding limits throws `HttpError` automatically rendered to the client: `413` (compressed/inflated size or compression ratio), `415` (unknown Content-Encoding — supported: gzip/deflate/br, plus identity — or more than two stacked), `400` (body does not decompress), `408` (read timeout). `setReadTimeoutMs(0)` disables the timeout. The answer reaches a client that is still sending; one that has not finished 5 s after it is disconnected. Size limits and decompression apply to `app.fetch()` / `app.request()` bodies too.
 
 ---
 
@@ -79,7 +79,7 @@ const session = getCookie('session_id') // parsed + cached
 // raw = raw Cookie header string
 ```
 
-`getCookie()` returns `null` (not `undefined`) when a cookie does not exist.
+`getCookie()` returns `null` (not `undefined`) when a cookie does not exist. Names are case-sensitive.
 
 ---
 
@@ -119,7 +119,7 @@ const { authorization, type, credentials, is, basicCredentials } = useAuthorizat
 | `type()`             | `string \| null`                 | Auth scheme: `'Basic'`, `'Bearer'`, etc.                       |
 | `credentials()`      | `string \| null`                 | Everything after the scheme                                    |
 | `is(type)`           | `boolean`                        | Check auth scheme: `'basic'`, `'bearer'`, or any custom scheme |
-| `basicCredentials()` | `{ username, password } \| null` | Decoded Basic credentials                                      |
+| `basicCredentials()` | `{ username, password } \| null` | Decoded (UTF-8) Basic credentials, split at the first `:`      |
 
 ---
 

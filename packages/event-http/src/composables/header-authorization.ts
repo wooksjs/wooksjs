@@ -30,9 +30,12 @@ const basicCredentialsSlot = cached((ctx: EventContext) => {
   if (authorization) {
     const type = ctx.get(authTypeSlot)
     if (type?.toLocaleLowerCase() === 'basic') {
-      const creds = Buffer.from(ctx.get(authCredentialsSlot) || '', 'base64').toString('ascii')
-      const [username, password] = creds.split(':')
-      return { username, password }
+      const creds = Buffer.from(ctx.get(authCredentialsSlot) || '', 'base64').toString()
+      // only the first colon separates: a password may contain colons (RFC 7617 §2)
+      const colon = creds.indexOf(':')
+      return colon === -1
+        ? { username: creds, password: '' }
+        : { username: creds.slice(0, colon), password: creds.slice(colon + 1) }
     }
   }
   return null

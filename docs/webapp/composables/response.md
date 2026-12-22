@@ -53,6 +53,7 @@ When a handler returns a `fetch` `Response`, its status, headers, and body are f
 - All headers from the `Response` are forwarded. Headers already set via `useResponse()` take precedence.
 - Multiple `Set-Cookie` headers are preserved; cookies set via `setCookie()` are sent first.
 - The body is streamed with backpressure; if the client disconnects, the upstream body is cancelled.
+- `fetch` decodes a compressed body but leaves its headers in place. For a response that came from the network, the `Content-Encoding` and `Content-Length` of such a body are therefore dropped, and so are the headers of the upstream connection (`Connection`, `Keep-Alive`, `Transfer-Encoding`, …). The headers of a `Response` you build yourself are sent as they are.
 
 ```js
 app.get('sitemap.xml', () => {
@@ -404,6 +405,8 @@ Every response that goes through the error path — thrown or returned errors, t
 The hook must be synchronous and return a plain object with a numeric `statusCode` and a string `message`. Anything else (`undefined`, a Promise, an array, a wrong field type) is logged and the original body is sent. If the hook throws, the same happens. The status never changes: it is the error's own, whatever `statusCode` the hook returns. An error response always goes out; even a custom `renderError` that throws falls back to a plain JSON body.
 
 Any other thrown error is converted to `HttpError(500)` with the error's message.
+
+A response that cannot be sent is a `500` as well: a body that does not serialize (a `BigInt`, a circular object), or an invalid header value or cookie name. Header values must be Latin-1, so encode user input before you put it in a header (`encodeURIComponent()`, or `filename*=UTF-8''…` in `Content-Disposition`). When the invalid header or cookie would spoil the error response too, the client gets a plain JSON `500` without any of the headers and cookies you set. If the headers were already sent, the connection is closed. The cause is logged.
 
 A handler can also **return** an `HttpError` (or any `Error`) instead of throwing it — it is rendered the same way:
 

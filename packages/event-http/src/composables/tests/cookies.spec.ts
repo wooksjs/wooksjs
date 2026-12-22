@@ -56,6 +56,15 @@ describe('event-http/cookies useResponse().setCookie', () => {
     })
   })
 
+  it('must match cookie names by exact case', () => {
+    prepareTestHttpContext({ url: '', headers: { cookie: 'Session=other; session=mine' } })(() => {
+      const { getCookie } = useCookies()
+      expect(getCookie('session')).toBe('mine')
+      expect(getCookie('Session')).toBe('other')
+      expect(getCookie('SESSION')).toBeNull()
+    })
+  })
+
   it('must clear cookies', () => {
     runInContext(() => {
       const response = useResponse()

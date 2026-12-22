@@ -243,7 +243,7 @@ app.get('/hot-path', () => {
 - Return value becomes the body; framework handles serialization and auto-status. Throw `HttpError` for error responses — do not manually set error status/body.
 - `listen()` returns a Promise — `await` it.
 - `getServerCb()` does not attach the server. Call `attachServer(server)` separately if you want `close()` to work.
-- `getServerCb()` does not wire WebSocket upgrades — attach `getUpgradeCb()` to the server's `upgrade` event yourself (`listen()` does this only for the internally created server).
+- `getServerCb()` does not wire WebSocket upgrades — attach `getUpgradeCb()` to the server's `upgrade` event yourself (`listen()` does this only for the internally created server). `app.hasUpgradeHandler(): boolean` — whether a handler was registered with `app.ws()`.
 - Pass `ctx` explicitly when calling multiple composables — saves ALS lookups.
 - `forwardHeaders: ['x-my-header']` REPLACES the default forward list — `authorization`/`cookie` stop forwarding. Spread `DEFAULT_FORWARD_HEADERS` to extend it.
 - `withHttpContext()` never sends the response — drain cookies via `getSetCookieStrings()` and write to `res` yourself, before the body.

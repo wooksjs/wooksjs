@@ -8,7 +8,7 @@ const cookieRegExpCache = new Map<string, RegExp>()
 function getCookieRegExp(name: string): RegExp {
   let re = cookieRegExpCache.get(name)
   if (!re) {
-    re = new RegExp(`(?:^|; )${escapeRegex(name)}=(.*?)(?:;?$|; )`, 'i')
+    re = new RegExp(`(?:^|; )${escapeRegex(name)}=(.*?)(?:;?$|; )`)
     cookieRegExpCache.set(name, re)
   }
   return re

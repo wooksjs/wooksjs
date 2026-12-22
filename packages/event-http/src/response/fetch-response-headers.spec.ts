@@ -1,9 +1,11 @@
-import { IncomingMessage, ServerResponse } from 'http'
+import http, { IncomingMessage, ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { Socket } from 'net'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Wooks } from 'wooks'
+import { brotliCompressSync, deflateSync, gzipSync } from 'zlib'
 
+import { headerValues, listenLocal, rawRequest } from '../../../../test-utils/raw-http'
 import { createHttpApp } from '../http-adapter'
 import { HttpResponse } from './http-response'
 
@@ -162,10 +164,10 @@ describe('fetch Response headers end-to-end (real socket vs app.fetch)', () => {
         }),
     )
 
-    await app.listen(0)
+    await app.listen(0, '127.0.0.1')
     try {
       const port = (app.getServer()!.address() as AddressInfo).port
-      const socketRes = await fetch(`http://localhost:${port}/x`)
+      const socketRes = await fetch(`http://127.0.0.1:${port}/x`)
       expect(socketRes.status).toBe(200)
       expect(socketRes.headers.get('cache-control')).toBe('public, max-age=60')
       expect(socketRes.headers.get('x-test')).toBe('1')
@@ -177,5 +179,123 @@ describe('fetch Response headers end-to-end (real socket vs app.fetch)', () => {
     } finally {
       await app.close()
     }
+  })
+})
+
+describe('a returned network response that fetch has decoded', () => {
+  const text = '{"hello":"world"}'.repeat(20)
+  const encoded: Record<string, Buffer> = {
+    gzip: gzipSync(text),
+    deflate: deflateSync(text),
+    br: brotliCompressSync(text),
+    'gzip, br': brotliCompressSync(gzipSync(text)),
+    // not a coding fetch knows: the body stays as sent
+    custom: Buffer.from(text),
+  }
+  const upstream = http.createServer((req, res) => {
+    const [, coding, length] = decodeURIComponent(req.url!).split('/')
+    const body = encoded[coding]
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'content-encoding': coding,
+      'keep-alive': 'timeout=99',
+      connection: 'keep-alive, X-Hop',
+      'x-hop': '1',
+      ...(length === 'length' && { 'content-length': body.length }),
+    })
+    res.end(body)
+  })
+  let port: number
+  let upstreamBase: string
+  const app = createHttpApp({}, new Wooks())
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => {
+      upstream.listen(0, '127.0.0.1', resolve)
+    })
+    const base = (upstreamBase = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`)
+    for (const [i, coding] of Object.keys(encoded).entries()) {
+      for (const length of ['length', 'chunked']) {
+        app.get(`/${i}/${length}`, () => fetch(`${base}/${encodeURIComponent(coding)}/${length}`))
+      }
+    }
+    app.get(
+      '/own-connection',
+      () => new Response('hi', { headers: { connection: 'close', 'x-own': '1' } }),
+    )
+    app.get(
+      '/by-hand',
+      () =>
+        new Response(new Uint8Array(encoded.gzip), {
+          headers: { 'content-encoding': 'gzip', 'content-length': String(encoded.gzip.length) },
+        }),
+    )
+    port = await listenLocal(app)
+  })
+  afterAll(async () => {
+    await app.close()
+    upstream.closeAllConnections()
+    upstream.close()
+  })
+
+  it.each(
+    ['gzip', 'deflate', 'br', 'gzip, br'].flatMap(
+      (c, i) =>
+        [
+          [c, i, 'length'],
+          [c, i, 'chunked'],
+        ] as Array<[string, number, string]>,
+    ),
+  )('sends %s (route %i, %s) as the plain body it is', async (_coding, i, length) => {
+    const res = await rawRequest(port, 'GET', `/${i}/${length}`)
+    expect(res.body.toString()).toBe(text)
+    expect(headerValues(res, 'content-encoding')).toEqual([])
+    expect(headerValues(res, 'content-length')).toEqual([])
+    expect(headerValues(res, 'content-type')).toEqual(['application/json'])
+
+    const inProcess = await app.request(`/${i}/${length}`)
+    expect(inProcess!.headers.get('content-encoding')).toBeNull()
+    expect(inProcess!.headers.get('content-length')).toBeNull()
+    expect(await inProcess!.text()).toBe(text)
+  })
+
+  it('keeps the headers of a body fetch did not decode', async () => {
+    const res = await rawRequest(port, 'GET', '/4/length')
+    expect(headerValues(res, 'content-encoding')).toEqual(['custom'])
+    expect(headerValues(res, 'content-length')).toEqual([String(text.length)])
+    expect(res.body.toString()).toBe(text)
+  })
+
+  it('does not pass on the headers of the upstream connection', async () => {
+    const upstreamHeaders = (await fetch(`${upstreamBase}/gzip/chunked`)).headers
+    expect(upstreamHeaders.get('connection')).toBe('keep-alive, X-Hop')
+    expect(upstreamHeaders.get('transfer-encoding')).toBe('chunked')
+
+    // rawRequest() asks for `Connection: close` and resolves once the server has closed
+    const started = Date.now()
+    const res = await rawRequest(port, 'GET', '/0/length')
+    expect(Date.now() - started).toBeLessThan(1000)
+    expect(headerValues(res, 'connection')).toEqual(['close'])
+    expect(headerValues(res, 'keep-alive')).toEqual([])
+    expect(headerValues(res, 'x-hop')).toEqual([])
+    expect(headerValues(res, 'transfer-encoding')).toEqual(['chunked'])
+
+    const inProcess = await app.request('/0/chunked')
+    for (const name of ['connection', 'keep-alive', 'transfer-encoding']) {
+      expect(inProcess!.headers.get(name)).toBeNull()
+    }
+  })
+
+  it('keeps the connection header of a Response built by hand', async () => {
+    const res = await app.request('/own-connection')
+    expect(res!.headers.get('connection')).toBe('close')
+    expect(res!.headers.get('x-own')).toBe('1')
+  })
+
+  it('keeps the headers of a Response built by hand', async () => {
+    const res = await rawRequest(port, 'GET', '/by-hand')
+    expect(headerValues(res, 'content-encoding')).toEqual(['gzip'])
+    expect(headerValues(res, 'content-length')).toEqual([String(encoded.gzip.length)])
+    expect(res.body.equals(encoded.gzip)).toBe(true)
   })
 })

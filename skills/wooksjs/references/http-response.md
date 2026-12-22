@@ -232,7 +232,9 @@ Returning a fetch `Response` forwards its status, headers, and body:
 1. Status from the `Response` is used unless already set via `useResponse()`.
 2. ALL `Response` headers are forwarded; headers buffered via `useResponse()` win.
 3. Multiple `set-cookie` values are preserved; cookies from `setCookie()` come first.
-4. Identical merge policy on the socket path and programmatic `app.fetch()` — see [event-http.md](event-http.md#programmatic-invocation-fetch--request).
+4. `fetch` decodes compressed bodies but keeps the headers: for a network response (non-empty `response.url`) `content-encoding`/`content-length` of a decoded body are dropped, and so are the hop-by-hop headers (`connection`, `keep-alive`, `transfer-encoding`, …). A hand-built `Response` keeps its headers.
+5. A `Response` whose body was already read cannot be returned → `500`.
+6. Identical merge policy on the socket path and programmatic `app.fetch()` — see [event-http.md](event-http.md#programmatic-invocation-fetch--request).
 
 ---
 
@@ -246,7 +248,7 @@ const res = response.getRawRes()
 res.writeHead(200, { 'content-type': 'text/event-stream' })
 res.write('data: hello\n\n')
 
-// Passthrough -- you write to res, framework still finalizes cookies and status
+// Passthrough -- read res or listen on it, the framework still sends the response
 const res = response.getRawRes(true)
 ```
 
@@ -476,7 +478,8 @@ it('reads cookies from request', () => {
 - Use `HttpError` for error responses; do not manually set error status/body.
 - Calling `send()` twice throws — check `response.responded`.
 - `getRawRes()` (no arg) marks response "responded"; framework will not touch it.
-- `getRawRes(true)` passthrough: you write headers/data, framework still finalizes cookies and status.
+- `getRawRes(true)` passthrough: use res for reading or side effects, framework still sends the response. Don't write the head through it: the framework's own send then fails and closes the connection.
+- A response that cannot be sent (BigInt/circular body, non-Latin-1 header value, invalid cookie name) → `500`, cause logged; when a buffered header/cookie is the cause, a plain JSON `500` WITHOUT any buffered header/cookie. Encode user input in header values. In-process `app.fetch()` rejects instead.
 - Release per-request resources with `useResponse().onClose(cb)`, not raw `'close'` listeners — see [Response Completion](#response-completion-onclose).
 - Cookie `maxAge`, cache `maxAge`/`sMaxage`, `setAge()`: numbers are seconds — see [Duration Units](#duration-units).
 - Default status: POST with body → 201; any other method with body → 200; no body → 204. Exported as `DEFAULT_HTTP_STATUS` / `getDefaultHttpStatus(method, hasBody)`.

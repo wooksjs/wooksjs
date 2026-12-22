@@ -29,7 +29,7 @@ import { checkPreconditions, mayHaveConditional, toValidators } from './conditio
 import { foldHeaderKeys, isLowerCaseHeaders, lowerCaseRenderErrors } from './header-keys'
 import { getPrerenderedJson } from './prerender'
 import type { TPrerendered } from './prerender'
-import { EHttpStatusCode } from '../utils/status-codes'
+import { EHttpStatusCode, httpStatusCodes } from '../utils/status-codes'
 import type { TTimeMultiString } from '../utils/time'
 import { toHeaderSeconds } from '../utils/time'
 
@@ -39,6 +39,69 @@ const hasFetchResponse = typeof globalThis.Response === 'function'
 
 /** Headers that describe the bytes of a returned fetch Response — they come from it, never the buffer. */
 const BODY_BYTES_HEADERS = new Set(['content-length', 'content-encoding', 'content-range'])
+
+const HOP_BY_HOP_HEADERS: readonly string[] = [
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+]
+
+/**
+ * @internal The headers that describe one connection, not the message (RFC 9110 §7.6.1): the
+ * known ones and those its `Connection` header names.
+ */
+export function hopByHopHeaders(connection: string | null | undefined): string[] {
+  const named = connection ? connection.split(',').map((name) => name.trim().toLowerCase()) : []
+  return [...HOP_BY_HOP_HEADERS, ...named]
+}
+
+/** Content codings `fetch` decodes itself, leaving the header in place. */
+const FETCH_DECODED = new Set(['gzip', 'x-gzip', 'deflate', 'br'])
+// Node's fetch (undici) decodes zstd from its version 7.11 on
+const [undiciMajor, undiciMinor] = (process.versions?.undici ?? '7.11').split('.').map(Number)
+if (undiciMajor > 7 || (undiciMajor === 7 && undiciMinor >= 11)) {
+  FETCH_DECODED.add('zstd')
+}
+
+/**
+ * Whether the body of `response` was decoded by `fetch`, so its `Content-Encoding` and
+ * `Content-Length` no longer describe it. A Response built by hand has no `url`: its headers
+ * are its author's.
+ */
+function isDecodedByFetch(response: Response): boolean {
+  const encoding = response.url && response.headers.get('content-encoding')
+  return (
+    !!encoding &&
+    encoding
+      .toLowerCase()
+      .split(',')
+      .every((coding) => FETCH_DECODED.has(coding.trim()))
+  )
+}
+
+/** Headers taken from a returned fetch Response, when not all of them (see {@link limitFetchHeaders}). */
+const fetchHeaderLimits = new WeakMap<Response, readonly string[]>()
+
+/**
+ * @internal When `response` is returned from a handler, only its headers named in `names`
+ * (lower case) — and the ones that describe its body bytes — are sent (`@wooksjs/http-proxy`).
+ * The same goes for its clones.
+ */
+export function limitFetchHeaders(response: Response, names: readonly string[]): void {
+  fetchHeaderLimits.set(response, names)
+  const clone = response.clone
+  response.clone = () => {
+    const copy = clone.call(response)
+    limitFetchHeaders(copy, names)
+    return copy
+  }
+}
 
 /**
  * Status a response gets when the handler set none and there IS a body, by request method.
@@ -394,11 +457,17 @@ export class HttpResponse {
     const body = this._body
     const method = this._req.method
     const head = method === 'HEAD'
-    const respond = (webBody: BodyInit | null) =>
-      new globalThis.Response(webBody, {
-        status: this._status,
-        headers: recordToWebHeaders(this._headers),
-      })
+    const respond = (webBody: BodyInit | null) => {
+      try {
+        return new globalThis.Response(webBody, {
+          status: this._status,
+          headers: recordToWebHeaders(this._headers),
+        })
+      } catch (error) {
+        discardBody(body)
+        throw error
+      }
+    }
 
     // Stream body
     if (body instanceof Readable) {
@@ -456,19 +525,35 @@ export class HttpResponse {
    * bytes (`Content-Length`, `Content-Encoding`, `Content-Range`): those always come from the
    * Response (a buffered length the Response does not confirm is dropped). `set-cookie` is
    * appended in array form so multiple cookies survive (`Headers` iteration would otherwise keep
-   * only the first).
+   * only the first). `Content-Encoding` and `Content-Length` of a body `fetch` has already
+   * decoded are dropped, and so are the hop-by-hop headers of a network response: they describe
+   * the upstream connection. A Response built by hand has no `url` and keeps all its headers.
    */
   protected mergeFetchResponseHeaders(fetchResponse: Response): void {
     for (const name of BODY_BYTES_HEADERS) {
       delete this._headers[name]
     }
+    const decoded = isDecodedByFetch(fetchResponse)
+    const hopByHop = fetchResponse.url
+      ? hopByHopHeaders(fetchResponse.headers.get('connection'))
+      : undefined
+    const only = fetchHeaderLimits.get(fetchResponse)
     fetchResponse.headers.forEach((value, key) => {
-      if (key !== 'set-cookie' && (BODY_BYTES_HEADERS.has(key) || !this._headers[key])) {
+      if (BODY_BYTES_HEADERS.has(key)) {
+        if (!decoded || key === 'content-range') {
+          this._headers[key] = value
+        }
+      } else if (
+        key !== 'set-cookie' &&
+        !this._headers[key] &&
+        (!only || only.includes(key)) &&
+        !hopByHop?.includes(key)
+      ) {
         this._headers[key] = value
       }
     })
     const setCookies =
-      typeof fetchResponse.headers.getSetCookie === 'function'
+      !only && typeof fetchResponse.headers.getSetCookie === 'function'
         ? fetchResponse.headers.getSetCookie()
         : []
     if (setCookies.length > 0) {
@@ -626,7 +711,9 @@ export class HttpResponse {
    * then writes the body. Supports `Readable` streams, `fetch` `Response` objects, and regular values.
    * Returns a Promise (which never rejects) for streamed bodies and compressed regular bodies.
    *
-   * @throws Error if the response was already sent.
+   * @throws Error if the response was already sent, or cannot be rendered or written (a body that
+   * does not serialize, an invalid header value). Nothing was sent then, and the response can
+   * still be, with another body; if its headers were already out, the connection is closed.
    */
   send(): void | Promise<void> {
     if (this._responded) {
@@ -635,6 +722,52 @@ export class HttpResponse {
       throw err
     }
     this._responded = true
+    try {
+      return this.write()
+    } catch (error) {
+      discardBody(this._body)
+      if (this._res.headersSent) {
+        this._res.destroy()
+      } else {
+        this._responded = false
+        // the failed writeHead() may have settled the reason phrase of the status it was given
+        this._res.statusMessage = ''
+      }
+      throw error
+    }
+  }
+
+  /**
+   * @internal The last resort when the response could not be sent: a plain 500 without any of the
+   * buffered headers or cookies, or a closed connection when headers are already out.
+   * @throws `error` in capture mode: nothing may be written, the in-process caller gets it.
+   */
+  sendFailure(error: unknown): void {
+    if (this._captureMode) {
+      throw error
+    }
+    this._logger.error('Failed to send the response', error)
+    this._responded = true
+    discardBody(this._body)
+    const res = this._res
+    if (res.headersSent) {
+      res.destroy()
+      return
+    }
+    // a failed writeHead() may have stored some of the headers
+    for (const name of res.getHeaderNames()) {
+      res.removeHeader(name)
+    }
+    res
+      .writeHead(500, httpStatusCodes[500], {
+        'content-type': 'application/json',
+        'content-length': FAILURE_BODY.length,
+        'cache-control': 'no-store',
+      })
+      .end(this._req.method === 'HEAD' ? '' : FAILURE_BODY)
+  }
+
+  private write(): void | Promise<void> {
     const keysNormalized = this._keysNormalized
     this._keysNormalized = false
 
@@ -880,6 +1013,11 @@ export class HttpResponse {
   }
 
   private sendStream(source: Readable, method: string | undefined): Promise<void> {
+    if (this._res.destroyed) {
+      // the client is gone: nothing would read (and so end) the stream
+      discardBody(source)
+      return Promise.resolve()
+    }
     this.autoStatus(true)
     const notModified = this.applyConditional()
     this._res.writeHead(this._status, this._headers)
@@ -902,7 +1040,12 @@ export class HttpResponse {
   private pipeToResponse(source: Readable, errorLabel: string): Promise<void> {
     return new Promise((resolve) => {
       pipeline(source, this._res, (error) => {
-        if (error && (error as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+        // neither the client leaving nor a source aborted on purpose is a failure
+        if (
+          error &&
+          (error as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE' &&
+          error.name !== 'AbortError'
+        ) {
           this._logger.error(errorLabel, error)
         }
         resolve()
@@ -910,10 +1053,14 @@ export class HttpResponse {
     })
   }
 
-  private async sendFetchResponse(
-    fetchResponse: Response,
-    method: string | undefined,
-  ): Promise<void> {
+  private sendFetchResponse(fetchResponse: Response, method: string | undefined): Promise<void> {
+    if (this._res.destroyed) {
+      discardBody(fetchResponse)
+      return Promise.resolve()
+    }
+    if (fetchResponse.bodyUsed || fetchResponse.body?.locked) {
+      throw new Error('The body of the returned fetch Response was already read')
+    }
     // Use fetch status as fallback
     this._status = this._status || (fetchResponse.status as EHttpStatusCode)
 
@@ -925,7 +1072,7 @@ export class HttpResponse {
     if (method === 'HEAD' || notModified || !fetchResponse.body) {
       discardBody(fetchResponse)
       this._res.end()
-      return
+      return Promise.resolve()
     }
     return this.pipeToResponse(
       Readable.fromWeb(fetchResponse.body as unknown as NodeReadableStream<Uint8Array>),
@@ -1082,7 +1229,7 @@ export class HttpResponse {
         },
       )
       .catch((error: unknown) => {
-        this._logger.error('Failed to send compressed response', error)
+        this.sendFailure(error)
       })
   }
 
@@ -1105,6 +1252,13 @@ export class HttpResponse {
     this._res.writeHead(this._status, this._headers).end(body)
   }
 }
+
+/** Body of {@link HttpResponse.sendFailure}. */
+const FAILURE_BODY = JSON.stringify({
+  statusCode: 500,
+  message: httpStatusCodes[500],
+  error: httpStatusCodes[500],
+})
 
 /** UTF-8 size of a rendered body — computed once per registration for a prerendered body. */
 function renderedSize(body: string | Uint8Array, prerendered: TPrerendered | undefined): number {
@@ -1132,6 +1286,8 @@ export function recordToWebHeaders(record: Record<string, string | string[]>): H
   return headers
 }
 
+function ignoreError(): void {}
+
 /** An async hook's result is rejected anyway — keep its rejection from going unhandled. */
 function ignoreRejection(promise: Promise<unknown>): void {
   promise.catch(() => undefined)
@@ -1143,6 +1299,8 @@ function ignoreRejection(promise: Promise<unknown>): void {
  */
 function discardBody(body: unknown): void {
   if (body instanceof Readable) {
+    // a stream still opening (a missing file) reports its error after destroy()
+    body.on('error', ignoreError)
     body.destroy()
   } else if (
     hasFetchResponse &&
