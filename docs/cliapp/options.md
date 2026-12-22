@@ -57,6 +57,8 @@ Options are parsed with [minimist](https://www.npmjs.com/package/minimist). To c
 app.run(undefined, { boolean: ['verbose'], alias: { v: 'verbose' } })
 ```
 
+minimist turns a numeric-looking option value into a number (`--id=007` gives `7`); list the option in `string` to keep it as typed. Positional arguments (`_`) are always strings.
+
 ## Gotchas
 
 -   `useCliOption('project')` resolves synonyms (e.g., `-p` for `--project`) only when the option is declared in the command's `options` metadata (see [Command Usage (Help) — Options](/cliapp/cli-help#options)). For undeclared options it looks up the raw flag name only.

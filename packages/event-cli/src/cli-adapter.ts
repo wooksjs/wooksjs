@@ -174,9 +174,13 @@ export class WooksCli extends WooksAdapterBase {
    */
   async run(_argv?: string[], _opts?: minimist.Opts) {
     const argv = _argv || process.argv.slice(2)
-    const parsedFlags = minimist(argv, _opts)
+    // Positional arguments stay as typed: minimist would turn `007` into 7
+    const parsedFlags = minimist(argv, {
+      ..._opts,
+      string: ['_', ...[_opts?.string ?? []].flat()],
+    })
     const pathParams = parsedFlags._
-    const path = `/${pathParams.map((v) => encodeURI(v).replace(/\//gu, '%2F')).join('/')}`
+    const path = `/${pathParams.map((v) => encodeURI(v).replace(/[/?]/gu, encodeURIComponent)).join('/')}`
     return createCliContext(
       this.getEventContextOptions(),
       {

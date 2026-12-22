@@ -67,6 +67,7 @@ Both commands will be handled by `app build :target?` pattern. In the first scen
 ## Gotchas
 
 -   Commands are matched as router paths: each positional argument becomes a path segment. A `/` inside an argument value does not break the match — `run()` encodes it as `%2F`, so the value still binds to a single `:param` and the handler receives the original value.
+-   Positional arguments are always strings, exactly as typed: `007` stays `'007'` and a URL keeps its `?query`.
 
 ## Next Steps
 

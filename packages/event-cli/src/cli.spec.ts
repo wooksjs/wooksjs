@@ -54,4 +54,35 @@ describe('event-cli', () => {
     expect(cmd3).toBeCalledTimes(1)
     expect(cmd3).toBeCalledWith('test')
   })
+
+  it.each([
+    'https://x.dev/y?z=1&k=2',
+    'what is this? really',
+    'a#b',
+    '100%',
+    '100%25',
+    '%3F',
+    '007',
+    '1e3',
+    '0x10',
+    '12345678901234567890',
+  ])('must pass the positional argument "%s" as typed', async (arg) => {
+    vi.clearAllMocks()
+    await app.run(['cmd3', arg])
+    expect(cmd3).toBeCalledTimes(1)
+    expect(cmd3).toBeCalledWith(arg)
+  })
+  it.each([{ string: 'id' }, { string: ['id'] }])(
+    'must keep the string options of the caller (%o)',
+    async (opts) => {
+      vi.clearAllMocks()
+      await app.run(['cmd2', 'test', '--id=007', '--n=007'], opts)
+      expect(cmd2).toBeCalledWith({ _: ['cmd2', 'test'], id: '007', n: 7 })
+    },
+  )
+  it('must give string pathParams to onUnknownCommand', async () => {
+    const onUnknownCommand = vi.fn()
+    await createCliApp({ onUnknownCommand }).run(['nope', '007'])
+    expect(onUnknownCommand.mock.calls[0][0]).toEqual(['nope', '007'])
+  })
 })

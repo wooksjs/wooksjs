@@ -162,7 +162,7 @@ Pass as the second argument to `app.cli()` instead of a bare handler to attach h
 
 ### `useCliOptions(): Record<string, boolean | string>`
 
-Return all parsed CLI flags from `minimist`. Positional args are in the `_` property.
+Return all parsed CLI flags from `minimist`. Positional args are in the `_` property, always as strings (`007` stays `'007'`); numeric-looking option values become numbers unless listed in `string` of the `run()` minimist options.
 
 ```ts
 import { useCliOptions } from '@wooksjs/event-cli'
@@ -315,7 +315,7 @@ cliApp.cli('start', () => httpApp.listen(3000))
 | 9   | `useCommandLookupHelp()` **throws** on match — wrap in try/catch if you need fallback beyond `raiseError()`.                                                        |
 | 10  | Aliases auto-append the command's `:arg` variables — alias `'cmd'` for `'command/:arg'` registers `'cmd/:arg'`.                                                     |
 | 11  | Escape colons in command paths: `app.cli('use\\:dev', handler)` matches `$ mycli use:dev`.                                                                          |
-| 12  | Command paths accept space or `/` as segment separator — equivalent.                                                                                                |
+| 12  | Command paths accept space or `/` as segment separator — equivalent. A `/` or `?` inside an argument value (e.g. a URL) stays part of that one argument.              |
 | 13  | Prefer options-object form of `app.cli()` — enables auto-help; required `description`/`options` for production CLIs.                                                |
 | 14  | Add `useAutoHelp()` at the top of every handler.                                                                                                                    |
 
