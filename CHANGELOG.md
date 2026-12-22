@@ -1,3 +1,9 @@
+## [0.8.16](https://github.com/wooksjs/wooksjs/compare/v0.8.15...v0.8.16) (2026-12-22)
+
+
+### Bug Fixes
+
+* **event-http:** log messages about a request leave out its query string ([527596c](https://github.com/wooksjs/wooksjs/commit/527596cd54d41f5b8a77c1f3744a1d6353c369e5))
 ## [0.8.15](https://github.com/wooksjs/wooksjs/compare/v0.8.14...v0.8.15) (2026-12-22)
 
 
