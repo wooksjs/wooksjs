@@ -34,7 +34,7 @@ app.post('/api/data', async () => {
 
 1. **The first `parseBody()` result is cached per context** — every subsequent call returns the same result regardless of the generic. `<T>` is a cast, not validation.
 2. **JSON: prototype-pollution keys rejected.** `__proto__` / `constructor` / `prototype` anywhere in the parsed tree → `HttpError 400` (same as JSON syntax errors).
-3. **Multipart limits are hardcoded:** 255 parts, 100-char field names, 100 KB per field — exceeding any → `HttpError 413`. Missing part name or a proto-pollution field name → `HttpError 400`.
+3. **Multipart limits are hardcoded:** 255 parts, 100-char field names, 100 KB per field — exceeding any → `HttpError 413`. Missing boundary, missing part name, a proto-pollution field name or a JSON part that does not parse → `HttpError 400`. Repeated names follow the urlencoded rule (#8): `name[]` → array (also for a single value), other repeats → `400`. Empty field → `''` (an empty JSON part is left out).
 4. **Multipart is text-only.** The body is decoded to a string and split by lines — binary uploads are not byte-preserved. Use `rawBody()` for binary payloads.
 5. **Unknown Content-Type falls back to a raw string** — no error thrown.
 6. `is(type)` is substring matching against the Content-Type header — `is('json')` also matches `application/json; charset=utf-8`.

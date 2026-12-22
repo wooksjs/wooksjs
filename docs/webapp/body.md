@@ -52,6 +52,7 @@ app.post('test', async () => {
 -   **Malformed JSON and prototype-pollution keys throw `HttpError(400)`.** JSON bodies containing `__proto__`, `constructor`, or `prototype` keys are rejected; the same keys are rejected as urlencoded and form-data field names.
 -   **Parsed form-data/urlencoded objects have a null prototype** — no `hasOwnProperty` or other `Object.prototype` methods.
 -   **The built-in `multipart/form-data` parser handles text fields only.** Values are parsed line-by-line and trimmed, so binary file uploads are not preserved byte-for-byte — use `rawBody()` with a dedicated multipart library for file uploads. Limits (not configurable): 255 fields, 100-character field names, 100 KB per field value — exceeding them throws `HttpError(413)`.
+-   **Repeated form-data fields follow the [`toJson()` rules](/webapp/composables/request#arrays-and-safe-tojson-conversion), like urlencoded ones.** A name ending in `[]` collects its values into an array (`tags[]` → `{ 'tags[]': ['a', 'b'] }`); any other repeated name throws `HttpError(400)`. An empty field is `''`, an empty `application/json` part is left out. A missing boundary, or an `application/json` part that does not parse, throws `HttpError(400)`.
 -   **Unrecognized or missing `Content-Type` returns the body as a plain string** — no error is thrown.
 -   **Body size and read-time limits apply** to `rawBody()`/`parseBody()` — see [Body Size Limits](/webapp/composables/request#body-size-limits).
 

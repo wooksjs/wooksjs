@@ -69,15 +69,17 @@ function formDataParser(v: string, contentType: string): Record<string, unknown>
   const MAX_VALUE_LENGTH = 100 * 1024 // 100 KB per field
 
   /* boundary detection */
-  const boundary = `--${(/boundary=([^;]+)(?:;|$)/u.exec(contentType || '') || [, ''])[1]}`
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/iu.exec(contentType)
+  const boundary = (m?.[1] ?? m?.[2])?.trim()
   if (!boundary) {
     throw new HttpError(EHttpStatusCode.BadRequest, 'form-data boundary not recognized')
   }
 
-  const parts = v.trim().split(boundary)
+  const parts = v.trim().split(`--${boundary}`)
   const result = Object.create(null) as Record<string, unknown>
 
   let key = ''
+  let value = ''
   let partContentType = 'text/plain'
   let partCount = 0
 
@@ -85,6 +87,7 @@ function formDataParser(v: string, contentType: string): Record<string, unknown>
   for (const part of parts) {
     parsePart() // flush previous part
     key = ''
+    value = ''
     partContentType = 'text/plain'
 
     if (!part.trim() || part.trim() === '--') {
@@ -105,10 +108,10 @@ function formDataParser(v: string, contentType: string): Record<string, unknown>
     for (const line of lines) {
       if (valueMode) {
         /*  ─ value collection ─ */
-        if (line.length + String(result[key] ?? '').length > MAX_VALUE_LENGTH) {
+        if (line.length + value.length > MAX_VALUE_LENGTH) {
           throw new HttpError(413, `Field "${key}" is too large`)
         }
-        result[key] = (result[key] ? `${result[key] as string}\n` : '') + line
+        value = (value ? `${value}\n` : '') + line
         continue
       }
 
@@ -119,7 +122,7 @@ function formDataParser(v: string, contentType: string): Record<string, unknown>
       }
 
       if (line.toLowerCase().startsWith('content-disposition: form-data;')) {
-        key = (/name=([^;]+)/.exec(line) || [])[1].replace(/^["']|["']$/g, '') ?? ''
+        key = (/name=([^;]+)/.exec(line) || [])[1]?.replace(/^["']|["']$/g, '') ?? ''
         if (!key) {
           throw new HttpError(400, `Could not read multipart name: ${line}`)
         }
@@ -142,10 +145,22 @@ function formDataParser(v: string, contentType: string): Record<string, unknown>
 
   return result
 
-  /* ─ helper converts JSON sub-parts safely ─ */
+  /* ─ stores the collected part; repeated names follow the urlencoded rule ─ */
   function parsePart() {
-    if (key && partContentType.includes('application/json') && typeof result[key] === 'string') {
-      result[key] = safeJsonParse(result[key] as string)
+    if (!key) {
+      return
+    }
+    const isJson = partContentType.includes('application/json')
+    if (isJson && !value) {
+      return // no JSON sent: no field
+    }
+    const parsed = isJson ? jsonParser(value) : value
+    if (key.endsWith('[]')) {
+      ;((result[key] ??= []) as unknown[]).push(parsed)
+    } else if (key in result) {
+      throw new HttpError(400, `Duplicate key "${key}"`)
+    } else {
+      result[key] = parsed
     }
   }
 }

@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { prepareTestHttpContext } from '@wooksjs/event-http'
 import { useBody } from '../body'
 
+const status = (p: Promise<unknown>) =>
+  p.then(
+    () => 200,
+    (error: { body?: { statusCode: number } }) => error.body?.statusCode,
+  )
+const repeated = (name: string) => [`name="${name}"\r\n\r\nx`, `name="${name}"\r\n\r\ny`]
+
 describe('body', () => {
   it('must detect content-type application/json', () => {
     prepareTestHttpContext({
@@ -164,7 +171,7 @@ Content-Disposition: form-data; name="x2[]"
     })(async () => {
       const { parseBody } = useBody()
       expect(await parseBody()).toEqual({
-        'x2[]': '22\n44%25',
+        'x2[]': ['22', '44%25'],
         x3: '33',
       })
     })
@@ -195,6 +202,54 @@ Content-Disposition: form-data; name="x4"
         x3: '33',
         x4: { a: 'b' },
       })
+    })
+  })
+
+  describe('form-data', () => {
+    const parse = (parts: string[], contentType = 'multipart/form-data; boundary=XX') =>
+      prepareTestHttpContext({
+        url: '',
+        headers: { 'content-type': contentType },
+        rawBody: `${parts.map((p) => `--XX\r\nContent-Disposition: form-data; ${p}\r\n`).join('')}--XX--\r\n`,
+      })(() => useBody().parseBody())
+
+    it('must accept a quoted boundary', async () => {
+      const parts = ['name="a"\r\n\r\n1', 'name="b"\r\n\r\n2']
+      const expected = { a: '1', b: '2' }
+      expect(await parse(parts, 'multipart/form-data; boundary="XX"')).toEqual(expected)
+      expect(await parse(parts, 'multipart/form-data; Boundary="XX"; charset=utf-8')).toEqual(
+        expected,
+      )
+    })
+
+    it('must answer 400 without a boundary', async () => {
+      expect(await status(parse(['name="a"\r\n\r\n1'], 'multipart/form-data'))).toBe(400)
+    })
+
+    it('must keep an empty field', async () => {
+      expect(await parse(['name="a"\r\n\r\n', 'name="b"\r\n\r\n2'])).toEqual({ a: '', b: '2' })
+    })
+
+    it('must keep a value of several lines', async () => {
+      expect(await parse(['name="a"\r\n\r\n1\r\n\r\n2'])).toEqual({ a: '1\n\n2' })
+    })
+
+    it('must treat repeated names like an urlencoded body', async () => {
+      expect(await status(parse(repeated('tag')))).toBe(400)
+      expect(await parse(repeated('tag[]'))).toEqual({ 'tag[]': ['x', 'y'] })
+      expect(await parse(['name="tag[]"\r\n\r\nx'])).toEqual({ 'tag[]': ['x'] })
+    })
+
+    it('must leave out an empty JSON part', async () => {
+      expect(
+        await parse(['name="a"\r\nContent-Type: application/json\r\n\r\n', 'name="b"\r\n\r\n2']),
+      ).toEqual({ b: '2' })
+    })
+
+    it('must answer 400 for a JSON part that does not parse', async () => {
+      expect(await status(parse(['name="a"\r\nContent-Type: application/json\r\n\r\n{bad']))).toBe(
+        400,
+      )
     })
   })
 
