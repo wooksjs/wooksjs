@@ -390,9 +390,11 @@ app.flow('retry-flow', [
 ```
 
 Loop constructs:
-- `while` -- condition string evaluated before each iteration
+- `while` -- condition string evaluated before each iteration (not again when a paused iteration resumes)
 - `break` -- condition string; if truthy, exits the loop
 - `continue` -- condition string; if truthy, skips to next iteration
+
+`break` / `continue` act on the `steps` list they stand in: in a group nested in the loop body they end only that group. A resume re-enters exactly the paused step without re-checking its `condition` or those around it.
 
 ### Nested subflows
 

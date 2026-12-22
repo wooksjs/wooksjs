@@ -122,6 +122,8 @@ output = await output.resume('premium')
 
 The input passed to a run is visible only to the **first** step executed in that run — the paused step that consumes it. Later steps in the same run see `undefined` from `input()`.
 
+A resume re-enters exactly the paused step. Its own `condition`, and the `condition` or `while` of the groups around it, are not checked again first: a step that turned its own condition off before it paused still receives the answer. Steps after it, and further loop iterations, check theirs as usual.
+
 ## Hardcoding Input in Flows
 
 If you know the input value ahead of time, provide it in the flow schema to skip the pause.

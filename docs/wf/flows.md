@@ -126,7 +126,7 @@ app.flow('search', [
 ])
 ```
 
-When the `break` condition is met, execution jumps past the loop to the next step in the parent flow.
+When the `break` condition is met, execution jumps past the loop to the next step in the parent flow. `break` and `continue` act on the `steps` list they stand in: in a group nested inside the loop body they end only that group.
 
 ### `continue` — Skip to Next Iteration
 
