@@ -16,7 +16,7 @@ There are three message shapes:
 
 ```ts
 interface WsClientMessage {
-  event: string            // Router method (e.g. "message", "join", "subscribe")
+  event: string            // Event registered with onMessage() (e.g. "message", "join", "subscribe")
   path: string             // Route path (e.g. "/chat/general")
   data?: unknown           // Payload
   id?: string | number     // Correlation ID — present for RPC (call()), absent for fire-and-forget (send())
@@ -112,6 +112,8 @@ ws.onMessage('echo', '/*', handler)              // matches event="echo", any pa
 
 Route parameters are extracted by the router and available via `useRouteParams()`.
 
+Only events registered with `onMessage()` are reachable. When the router is shared with an HTTP, CLI or workflow app, a message such as `{ "event": "GET", "path": "/users" }` does not reach the `GET /users` route: it gets the same `404` as any unknown event.
+
 ## Error Responses
 
 ### Handler error
@@ -154,8 +156,10 @@ The client distinguishes incoming messages by shape:
 
 | Scenario | Behavior |
 |----------|---------|
-| Message exceeds `maxMessageSize` (default: 1 MB) | Silently dropped, connection stays open |
-| JSON parse failure | Silently dropped |
+| Message exceeds `maxMessageSize` (default: 1 MB) | The connection is closed with code `1009` |
+| Message arrives while an async `onConnect` is pending | Held, then handled in order once the connection is accepted. More than 1000 messages, or more bytes than 1 MB (`maxMessageSize` when larger), close the connection with code `1008` |
+| Message arrives after the server closed the connection | Ignored |
+| JSON parse failure, or `event` / `path` is not a string | Silently dropped |
 | No handler matched, no `id` | Silently dropped |
 | No handler matched, has `id` | `{ id, error: { code: 404, message: "Not found" } }` |
 

@@ -1,8 +1,8 @@
 import { defineWook, useRouteParams } from '@wooksjs/event-core'
 import type { EventContext } from '@wooksjs/event-core'
 
-import { wsConnectionKind, wsMessageKind } from '../ws-kind'
-import { getAdapterState } from './state'
+import { wsMessageKind } from '../ws-kind'
+import { getAdapterState, wsConnectionKey } from './state'
 
 export interface WsBroadcastOptions {
   /** Room to broadcast to. Default: current message path. */
@@ -18,9 +18,8 @@ export interface WsBroadcastOptions {
  */
 export const useWsRooms = defineWook((ctx: EventContext) => {
   const messagePath = ctx.get(wsMessageKind.keys.messagePath)
-  const connectionId = ctx.get(wsConnectionKind.keys.id)
-  const state = getAdapterState()
-  const connection = state.connections.get(connectionId)!
+  const connection = ctx.get(wsConnectionKey)
+  const state = getAdapterState(ctx)
 
   return {
     /** Join a room. Default: current message path. */

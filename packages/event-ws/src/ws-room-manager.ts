@@ -1,3 +1,5 @@
+import type { TConsoleBase } from '@prostojs/logger'
+
 import { WsConnection } from './ws-connection'
 import type { WsBroadcastTransport } from './types'
 
@@ -5,25 +7,27 @@ import type { WsBroadcastTransport } from './types'
 export class WsRoomManager {
   private readonly rooms = new Map<string, Set<WsConnection>>()
 
-  constructor(private readonly transport?: WsBroadcastTransport) {
-    if (transport) {
-      // Inbound messages from other instances are handled via onTransportMessage
-    }
-  }
+  constructor(
+    private readonly transport?: WsBroadcastTransport,
+    private readonly logger: Pick<TConsoleBase, 'error'> = console,
+  ) {}
 
-  /** Add a connection to a room. */
+  /** Add a connection to a room. A connection that is no longer open is not added. */
   join(connection: WsConnection, room: string): void {
+    if (!connection.isOpen) {
+      return
+    }
     connection.rooms.add(room)
     let set = this.rooms.get(room)
     if (!set) {
       set = new Set()
       this.rooms.set(room, set)
       // First local connection in this room — subscribe via transport
-      if (this.transport) {
-        this.transport.subscribe(`ws:room:${room}`, (payload) => {
+      this.callTransport('subscribe', (transport) =>
+        transport.subscribe(`ws:room:${room}`, (payload) => {
           this.onTransportMessage(room, payload)
-        })
-      }
+        }),
+      )
     }
     set.add(connection)
   }
@@ -39,9 +43,7 @@ export class WsRoomManager {
     if (set.size === 0) {
       this.rooms.delete(room)
       // Last local connection left — unsubscribe via transport
-      if (this.transport) {
-        this.transport.unsubscribe(`ws:room:${room}`)
-      }
+      this.unsubscribe(room)
     }
   }
 
@@ -53,9 +55,7 @@ export class WsRoomManager {
         set.delete(connection)
         if (set.size === 0) {
           this.rooms.delete(room)
-          if (this.transport) {
-            this.transport.unsubscribe(`ws:room:${room}`)
-          }
+          this.unsubscribe(room)
         }
       }
     }
@@ -92,7 +92,32 @@ export class WsRoomManager {
     // Publish to transport for other instances
     if (this.transport) {
       const payload = JSON.stringify({ event, path, data, params, excludeId: exclude?.id })
-      this.transport.publish(`ws:room:${room}`, payload)
+      this.callTransport('publish', (transport) => transport.publish(`ws:room:${room}`, payload))
+    }
+  }
+
+  private unsubscribe(room: string): void {
+    this.callTransport('unsubscribe', (transport) => transport.unsubscribe(`ws:room:${room}`))
+  }
+
+  /** A failing transport only costs cross-instance delivery: it is logged, never thrown. */
+  private callTransport(
+    method: keyof WsBroadcastTransport,
+    call: (transport: WsBroadcastTransport) => void | Promise<void>,
+  ): void {
+    if (!this.transport) {
+      return
+    }
+    const onError = (error: unknown) => {
+      this.logger.error(`WS broadcast transport ${method}() failed:`, error)
+    }
+    try {
+      const result = call(this.transport)
+      if (result !== undefined) {
+        Promise.resolve(result).catch(onError)
+      }
+    } catch (error) {
+      onError(error)
     }
   }
 

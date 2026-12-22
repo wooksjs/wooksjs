@@ -111,6 +111,50 @@ describe('WsRoomManager', () => {
     const rm = new WsRoomManager()
     expect(rm.connections('/nonexistent').size).toBe(0)
   })
+
+  it('must not join a connection that is not open', () => {
+    const transport = { publish: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() }
+    const rm = new WsRoomManager(transport)
+    const conn = createMockConnection('c1')
+    ;(conn.ws as any).readyState = 3 // CLOSED
+
+    rm.join(conn, '/room')
+
+    expect(conn.rooms.size).toBe(0)
+    expect(rm.connections('/room').size).toBe(0)
+    expect(transport.subscribe).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['rejecting', () => Promise.reject(new Error('down'))],
+    [
+      'throwing',
+      () => {
+        throw new Error('down')
+      },
+    ],
+  ])('must log a %s transport and keep serving local members', async (_, fail) => {
+    const logger = { error: vi.fn() }
+    const rm = new WsRoomManager({ publish: fail, subscribe: fail, unsubscribe: fail }, logger)
+    const conn = createMockConnection('c1')
+
+    rm.join(conn, '/a')
+    rm.join(conn, '/b')
+    rm.broadcast('/a', 'e', '/a')
+    rm.leave(conn, '/a')
+    rm.leaveAll(conn)
+    await Promise.resolve()
+
+    expect(getSent(conn)).toEqual(['{"event":"e","path":"/a"}'])
+    expect(logger.error.mock.calls.map(([message]) => message)).toEqual([
+      'WS broadcast transport subscribe() failed:',
+      'WS broadcast transport subscribe() failed:',
+      'WS broadcast transport publish() failed:',
+      'WS broadcast transport unsubscribe() failed:',
+      'WS broadcast transport unsubscribe() failed:',
+    ])
+  })
+
   describe('serialize once per broadcast', () => {
     function countingSerializer() {
       const fn = vi.fn((msg: WsReplyMessage | WsPushMessage) => JSON.stringify(msg))

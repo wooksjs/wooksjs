@@ -6,7 +6,10 @@ import type { Duplex } from 'stream'
 
 /** Client-to-server message. */
 export interface WsClientMessage {
-  /** Event type — used as the router method (e.g. "message", "subscribe", "unsubscribe", "rpc"). */
+  /**
+   * Event type (e.g. "message", "subscribe", "unsubscribe", "rpc"). Only events registered with
+   * `onMessage()` are routed.
+   */
   event: string
   /** Route path (e.g. "/chat/rooms/lobby"). Always a concrete path, never a pattern. */
   path: string
@@ -49,6 +52,8 @@ export interface WsSocket {
   on(event: 'error', handler: (err: Error) => void): void
   on(event: 'pong', handler: () => void): void
   ping(): void
+  /** Drops the connection without waiting for the client. Used when it does not answer a close. */
+  terminate?(): void
   readonly readyState: number
 }
 
@@ -63,9 +68,15 @@ export interface WsServerInstance {
   close(): void
 }
 
+/** What the adapter asks of the WebSocket server it creates. */
+export interface WsServerOptions {
+  /** Largest message in bytes (`maxMessageSize`); a larger one closes the connection with 1009. */
+  maxPayload: number
+}
+
 /** Factory that creates a WebSocket server in noServer mode. */
 export interface WsServerAdapter {
-  create(): WsServerInstance
+  create(options: WsServerOptions): WsServerInstance
 }
 
 // ── Broadcast Transport (SPEC §8) ────────────────────────────────────
@@ -93,7 +104,7 @@ export interface TWooksWsOptions {
   messageSerializer?: (msg: WsReplyMessage | WsPushMessage) => string | Buffer
   /** Logger instance. */
   logger?: TConsoleBase
-  /** Max message size in bytes (default: 1MB). Messages exceeding this are silently dropped. */
+  /** Max message size in bytes (default: 1MB). A larger message closes the connection (1009). */
   maxMessageSize?: number
   /** Custom WsServerAdapter. Default: wraps the `ws` package. */
   wsServerAdapter?: WsServerAdapter

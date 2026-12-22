@@ -2,24 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { currentConnection, useWsConnection } from '../composables/connection'
 import { useWsMessage } from '../composables/message'
-import { setAdapterState } from '../composables/state'
 import { prepareTestWsConnectionContext, prepareTestWsMessageContext } from '../testing'
-import { WsConnection } from '../ws-connection'
-import { EventContext } from '@wooksjs/event-core'
-import { WsRoomManager } from '../ws-room-manager'
-
-// Set up minimal adapter state for composables
-function setupAdapterState() {
-  const connections = new Map<string, WsConnection>()
-  const roomManager = new WsRoomManager()
-  setAdapterState({
-    connections,
-    roomManager,
-    serializer: JSON.stringify,
-    wooks: {} as any,
-  })
-  return { connections, roomManager }
-}
+import { current, EventContext } from '@wooksjs/event-core'
 
 describe('currentConnection()', () => {
   it('must return connection context from connection handler', () => {
@@ -49,23 +33,24 @@ describe('currentConnection()', () => {
 
 describe('useWsConnection()', () => {
   it('must return connection id and methods', () => {
-    const { connections } = setupAdapterState()
     const runInCtx = prepareTestWsConnectionContext({ id: 'conn-42' })
     runInCtx(() => {
-      // Register mock connection in adapter state
-      const mockConn = new WsConnection(
-        'conn-42',
-        { send: () => {}, close: () => {}, on: () => {}, ping: () => {}, readyState: 1 },
-        currentConnection(),
-        JSON.stringify,
-      )
-      connections.set('conn-42', mockConn)
-
       const { id, send, close, context } = useWsConnection()
       expect(id).toBe('conn-42')
-      expect(typeof send).toBe('function')
+      expect(() => {
+        send('event', '/path')
+      }).not.toThrow()
       expect(typeof close).toBe('function')
-      expect(context).toBeInstanceOf(EventContext)
+      expect(context).toBe(current())
+    })
+  })
+
+  it('must return the connection context under an HTTP parent', () => {
+    const httpCtx = new EventContext({ logger: console as any })
+    const runInCtx = prepareTestWsConnectionContext({ parentCtx: httpCtx })
+    runInCtx(() => {
+      expect(currentConnection()).toBe(current())
+      expect(useWsConnection().context).toBe(current())
     })
   })
 })

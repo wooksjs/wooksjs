@@ -101,6 +101,8 @@ The client auto-generates an incrementing numeric `id`. The server matches the r
 | Timeout (`rpcTimeout` exceeded) | 408 |
 | Server sent an error reply | Server's error code |
 
+When `data` cannot be serialized (e.g. it contains a `BigInt`), `call()` rejects with the serializer's error.
+
 ```ts
 import { WsClientError } from '@wooksjs/ws-client'
 
@@ -181,11 +183,13 @@ Under the hood:
 3. Tracks the subscription for auto-resubscribe after reconnect
 4. Returns an unsubscribe function that sends `{ event: "unsubscribe", path: "/notifications" }` (fire-and-forget) and removes the tracking
 
+A path can be subscribed to several times, e.g. by independent components. Each `subscribe()` returns its own unsubscribe function: the path stays subscribed, and is resubscribed on reconnect, until the last one is called. Only then is `unsubscribe` sent. After a reconnect the client sends the `data` of the latest successful `subscribe()`.
+
 You still need `on()` to handle the push messages that arrive on the subscribed path.
 
 ## Lifecycle Events
 
-All lifecycle handlers return an unregister function. Multiple handlers can be registered for each event.
+All lifecycle handlers return an unregister function. Multiple handlers can be registered for each event, and a handler may unregister itself or others while running.
 
 ### onOpen
 

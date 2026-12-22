@@ -1,20 +1,16 @@
 import { current, defineWook } from '@wooksjs/event-core'
 import type { EventContext } from '@wooksjs/event-core'
 
-import type { WsConnection } from '../ws-connection'
-import { wsConnectionKind } from '../ws-kind'
-import { getAdapterState } from './state'
+import { wsConnectionKey } from './state'
 
 /**
  * Returns the connection `EventContext` from either connection-level or message-level handlers.
- * Mirrors `current()` from `@wooksjs/event-core`.
  *
- * - In `onConnect` / `onDisconnect`: returns `current()` directly.
- * - In `onMessage`: returns `current().parent` (the connection context).
+ * - In `onConnect` / `onDisconnect`: the current context.
+ * - In `onMessage`: the parent of the current (message) context.
  */
 export function currentConnection(ctx?: EventContext): EventContext {
-  const c = ctx ?? current()
-  return c.parent ?? c
+  return (ctx ?? current()).get(wsConnectionKey).ctx
 }
 
 /**
@@ -22,23 +18,20 @@ export function currentConnection(ctx?: EventContext): EventContext {
  * Works in both connection and message contexts via parent chain traversal.
  */
 export const useWsConnection = defineWook((ctx: EventContext) => {
-  const id = ctx.get(wsConnectionKind.keys.id)
-  const ws = ctx.get(wsConnectionKind.keys.ws)
-  const state = getAdapterState()
-  const connection = state.connections.get(id) as WsConnection
+  const connection = ctx.get(wsConnectionKey)
 
   return {
     /** Unique connection ID. */
-    id,
+    id: connection.id,
     /** Send a push message to this connection. */
     send(event: string, path: string, data?: unknown, params?: Record<string, string>): void {
       connection.send(event, path, data, params)
     },
-    /** Close the connection. */
+    /** Close the connection. A reason longer than 123 bytes (the protocol limit) is cut. */
     close(code?: number, reason?: string): void {
-      ws.close(code, reason)
+      connection.close(code, reason)
     },
     /** The connection EventContext (for advanced use). */
-    context: currentConnection(ctx),
+    context: connection.ctx,
   }
 })

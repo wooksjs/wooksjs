@@ -62,7 +62,7 @@ Three message types define the client-server protocol. This is the canonical def
 
 ```ts
 interface WsClientMessage {
-  event: string           // router method (e.g. "message", "rpc", "subscribe")
+  event: string           // event registered with onMessage() (e.g. "message", "rpc", "subscribe")
   path: string            // route path (e.g. "/chat/rooms/lobby")
   data?: unknown          // payload
   id?: string | number    // correlation ID -- triggers a reply when present
@@ -121,15 +121,15 @@ const ws = createWsApp({ heartbeatInterval: 30_000 })
 | `messageParser`      | JSON parse + shape check | `(raw: Buffer \| string) => WsClientMessage`                                   |
 | `messageSerializer`  | `JSON.stringify`       | `(msg: WsReplyMessage \| WsPushMessage) => string \| Buffer`                     |
 | `logger`             | built-in logger        | `TConsoleBase`                                                                   |
-| `maxMessageSize`     | 1 MB                   | oversized messages silently dropped                                              |
+| `maxMessageSize`     | 1 MB                   | largest incoming message; a larger one closes the connection with 1009           |
 | `wsServerAdapter`    | `ws`-based default     | custom WS engine factory (see below)                                             |
 | `broadcastTransport` | —                      | cross-instance pub/sub (see [Rooms & Broadcasting](#rooms--broadcasting))        |
 
 ### WsSocket / WsServerAdapter
 
-`WsSocket` is a minimal WebSocket interface compatible with `ws`, uWebSockets.js, and Bun. Methods: `send(data)`, `close(code?, reason?)`, `on('message'|'close'|'error'|'pong', handler)`, `ping()`, `readonly readyState`.
+`WsSocket` is a minimal WebSocket interface compatible with `ws`, uWebSockets.js, and Bun. Methods: `send(data)`, `close(code?, reason?)`, `on('message'|'close'|'error'|'pong', handler)`, `ping()`, optional `terminate()`, `readonly readyState`.
 
-`WsServerAdapter` is a factory (`{ create(): WsServerInstance }`) for custom WS engine integration. `WsServerInstance` provides `handleUpgrade(req, socket, head, cb)` and `close()`.
+`WsServerAdapter` is a factory (`{ create({ maxPayload }): WsServerInstance }`, `maxPayload` = `maxMessageSize`) for custom WS engine integration. `WsServerInstance` provides `handleUpgrade(req, socket, head, cb)` and `close()`.
 
 ---
 
@@ -139,7 +139,7 @@ Extends `WooksAdapterBase`, implements `WooksUpgradeHandler`.
 
 ### `ws.onMessage(event, path, handler)`
 
-Register a routed message handler. Supports path params via the Wooks router.
+Register a routed message handler. Supports path params via the Wooks router. Only events registered here (through any WS adapter of the same `Wooks`) are reachable by clients — never HTTP, CLI or workflow routes of a shared router.
 
 ```ts
 ws.onMessage('message', '/chat/rooms/:roomId', () => {
@@ -154,6 +154,8 @@ Signature: `onMessage<ResType, ParamsType>(event: string, path: string, handler:
 
 Register handlers for connection lifecycle. Both run inside the connection context. Throwing or rejecting in `onConnect` closes the connection immediately.
 
+While an async `onConnect` is pending, incoming messages are held and then handled in order (above 1000 messages or 1 MB — `maxMessageSize` when larger — the connection is closed with 1008), and the connection is not in `useWsServer().connections()`. `onDisconnect` runs once per connection `onConnect` accepted, also when the client left while `onConnect` was pending (then right after it succeeds); never for rejected connections. `onConnect` that calls `close()` and returns: not listed, no messages handled, `onDisconnect` runs (throw to refuse without it). Messages received after the server called `close()` are ignored.
+
 Each accepts exactly ONE handler — calling `onConnect`/`onDisconnect` again replaces the previous handler (last registration wins). Compose multiple concerns (auth + metrics + ...) inside a single handler.
 
 ### `ws.upgrade()`
@@ -166,7 +168,7 @@ Fallback for when no UPGRADE route matches. Called by the HTTP adapter automatic
 
 ### `ws.listen(port, hostname?)` / `ws.close()` / `ws.getServer()`
 
-`listen` starts a standalone server (without `event-http`), returns `Promise<void>`, starts heartbeat automatically. `close` stops the heartbeat, closes the WS server and all connections (code 1001 "Server shutting down"); it does NOT close the `http.Server` created by `listen()` — call `ws.getServer()?.close()` to release the port. `getServer` returns the underlying `http.Server` (standalone mode) or `undefined`.
+`listen` starts a standalone server (without `event-http`), returns `Promise<void>`, starts heartbeat automatically. `close` stops the heartbeat, closes the WS server and all connections, also those whose `onConnect` is still pending (code 1001 "Server shutting down"; clients that have not answered after 2 s are dropped via `WsSocket.terminate`, if the socket has it); it does NOT close the `http.Server` created by `listen()` — call `ws.getServer()?.close()` to release the port. `getServer` returns the underlying `http.Server` (standalone mode) or `undefined`.
 
 ---
 
@@ -187,6 +189,8 @@ throw new WsError(404, 'Not found')
 When thrown in `onConnect`, the connection is rejected with WebSocket close code:
 - 401/403 -> close code 1008 (Policy Violation)
 - Other -> close code 1011 (Internal Error)
+
+The error message is the close reason, cut to 123 bytes (protocol limit; `close()` cuts its `reason` the same way).
 
 When thrown in `onMessage`, the error is sent as a `WsReplyMessage` (only if the client message had an `id`).
 
@@ -244,7 +248,7 @@ interface WsBroadcastOptions {
 
 ### `useWsServer()`
 
-Server-wide operations. **Not a `defineWook`** -- reads from module-level adapter state. Works anywhere (not scoped to a context).
+Server-wide operations. **Not a `defineWook`** -- works anywhere. Inside a WS handler it reads the adapter the connection belongs to, elsewhere the most recently constructed one.
 
 ```ts
 {
@@ -261,7 +265,7 @@ Broadcasts (`useWsServer().broadcast()`, `useWsRooms().broadcast()`, transport-d
 
 ### `currentConnection(ctx?)`
 
-Returns `ctx.parent ?? ctx` (`ctx` defaults to `current()`). In `onMessage` this is the connection context. In `onConnect`/`onDisconnect` under HTTP-integrated mode it returns the HTTP parent context — use `current()` directly there when you need the connection context. `useWsConnection().context` is computed via `currentConnection`, so it behaves identically (NOT a workaround in `onConnect`/`onDisconnect`).
+Returns the connection `EventContext` in every WS handler: the parent of `current()` in `onMessage`, `current()` itself in `onConnect`/`onDisconnect`. Same as `useWsConnection().context`. Throws outside a WS connection.
 
 ### Re-exports from @wooksjs/event-core
 
@@ -273,7 +277,7 @@ Returns `ctx.parent ?? ctx` (`ctx` defaults to `current()`). In `onMessage` this
 
 ### WsRoomManager
 
-Internal — use `useWsRooms()` in handlers. Constructor accepts optional `WsBroadcastTransport` for cross-instance pub/sub; empty rooms auto-cleaned; `leaveAll` on disconnect is automatic.
+Internal — use `useWsRooms()` in handlers. Constructor accepts optional `WsBroadcastTransport` for cross-instance pub/sub and a logger; joining a closed connection does nothing; empty rooms auto-cleaned; `leaveAll` on disconnect is automatic.
 
 ### WsBroadcastTransport
 
@@ -291,6 +295,8 @@ Broadcast flow:
 1. Local connections in the room receive the message directly
 2. If a transport is configured, the message is published to channel `ws:room:{roomName}`
 3. Other instances receive it via transport subscription and forward to their local connections
+
+A transport method that throws or rejects is logged (not retried); handlers and local delivery are unaffected.
 
 Transport payload format (JSON-stringified):
 
@@ -401,9 +407,7 @@ Create a connection context with a mock `WsSocket`. Returns a runner function `<
 | `parentCtx` | —                | parent context (e.g. an HTTP test context)   |
 
 ```ts
-import { createWsApp, prepareTestWsConnectionContext, useWsConnection } from '@wooksjs/event-ws'
-
-createWsApp({}) // once in test setup — useWsConnection reads adapter state
+import { prepareTestWsConnectionContext, useWsConnection } from '@wooksjs/event-ws'
 
 const runInCtx = prepareTestWsConnectionContext({ id: 'conn-1' })
 
@@ -445,7 +449,7 @@ runInCtx(() => {
 
 ### Testing with adapter state
 
-Composables that read adapter state (`useWsConnection`, `useWsRooms`, `useWsServer`) require a constructed adapter — call `createWsApp({})` once in test setup (the `WooksWs` constructor publishes the adapter state singleton):
+Composables that read adapter state (`useWsRooms`, `useWsServer`) require a constructed adapter — call `createWsApp({})` once in test setup (the `WooksWs` constructor publishes the adapter state singleton):
 
 ```ts
 import { createWsApp } from '@wooksjs/event-ws'
@@ -488,7 +492,7 @@ runInCtx(() => {
 | 8  | HTTP-integrated mode: connection context's parent is HTTP context, so HTTP composables (headers/cookies) work in WS handlers — by design. |
 | 9  | `onConnect`/`onDisconnect` each hold exactly ONE handler — a second registration silently replaces the first. |
 | 10 | `WsError` in `onConnect`: 401/403 → WS close code 1008; others → 1011. |
-| 11 | Messages exceeding `maxMessageSize` (default 1MB) and invalid JSON are silently dropped (no error reply). |
+| 11 | A message exceeding `maxMessageSize` (default 1MB) closes the connection with 1009. Invalid JSON, or a non-string `event`/`path`, is silently dropped (no error reply). |
 | 12 | Heartbeat runs only in standalone `listen()` mode — it is NOT started in HTTP-integrated mode (`createWsApp(http)` + `http.upgrade`); stale connections are not pinged/closed there. |
 | 13 | Heartbeat interval defaults to 30s; set to 0 to disable. `heartbeatTimeout` has no effect — dead connections are closed (1001 "Heartbeat timeout") on the next interval tick. |
 | 14 | `ws.close()` does NOT close the `http.Server` created by `listen()` — call `ws.getServer()?.close()` to release the port. |
@@ -506,7 +510,7 @@ Testing:
 | 2 | `prepareTestWsMessageContext` requires `event` and `path`. |
 | 3 | Mock `WsSocket` has `readyState = 1` (OPEN) and no-op methods. For assertions on sent messages, wire a custom mock. |
 | 4 | Test contexts use `console` as the logger — no direct override. |
-| 5 | Composables that read adapter state (`useWsConnection`, `useWsRooms`, `useWsServer`) need `createWsApp({})` called once in test setup. |
+| 5 | Composables that read adapter state (`useWsRooms`, `useWsServer`) need `createWsApp({})` called once in test setup; `useWsConnection` does not. |
 
 ---
 

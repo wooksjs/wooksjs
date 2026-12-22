@@ -1,7 +1,9 @@
 import { EventContext, routeParamsKey, run } from '@wooksjs/event-core'
 
-import { wsConnectionKind, wsMessageKind } from './ws-kind'
+import { wsConnectionKey } from './composables/state'
 import type { WsSocket } from './types'
+import { WsConnection } from './ws-connection'
+import { wsConnectionKind, wsMessageKind } from './ws-kind'
 
 /** Options for creating a test WS connection context. */
 export interface TTestWsConnectionContext {
@@ -38,22 +40,27 @@ function createMockWsSocket(): WsSocket {
   }
 }
 
-/**
- * Creates a fully initialized WS connection context for testing.
- * Returns a runner function that executes callbacks inside the context scope.
- */
-export function prepareTestWsConnectionContext(options?: TTestWsConnectionContext) {
+function createTestConnectionContext(options?: TTestWsConnectionContext): EventContext {
   const id = options?.id ?? 'test-conn-id'
   const ws = createMockWsSocket()
-
   const ctx = new EventContext({
     logger: console as any,
     ...(options?.parentCtx ? { parent: options.parentCtx } : {}),
   })
   ctx.seed(wsConnectionKind, { id, ws })
+  ctx.setOwn(wsConnectionKey, new WsConnection(id, ws, ctx, JSON.stringify))
+  return ctx
+}
+
+/**
+ * Creates a fully initialized WS connection context for testing.
+ * Returns a runner function that executes callbacks inside the context scope.
+ */
+export function prepareTestWsConnectionContext(options?: TTestWsConnectionContext) {
+  const ctx = createTestConnectionContext(options)
 
   if (options?.params) {
-    ctx.set(routeParamsKey, options.params)
+    ctx.setOwn(routeParamsKey, options.params)
   }
 
   return <T>(cb: (...a: any[]) => T) => run(ctx, cb)
@@ -65,15 +72,8 @@ export function prepareTestWsConnectionContext(options?: TTestWsConnectionContex
  * Returns a runner function that executes callbacks inside the message context scope.
  */
 export function prepareTestWsMessageContext(options: TTestWsMessageContext) {
-  const id = options.id ?? 'test-conn-id'
-  const ws = createMockWsSocket()
-
   // Connection context (parent)
-  const connectionCtx = new EventContext({
-    logger: console as any,
-    ...(options.parentCtx ? { parent: options.parentCtx } : {}),
-  })
-  connectionCtx.seed(wsConnectionKind, { id, ws })
+  const connectionCtx = createTestConnectionContext(options)
 
   // Message context (child)
   const messageCtx = new EventContext({ logger: console as any, parent: connectionCtx })
@@ -94,7 +94,7 @@ export function prepareTestWsMessageContext(options: TTestWsMessageContext) {
   })
 
   if (options.params) {
-    messageCtx.set(routeParamsKey, options.params)
+    messageCtx.setOwn(routeParamsKey, options.params)
   }
 
   return <T>(cb: (...a: any[]) => T) => run(messageCtx, cb)

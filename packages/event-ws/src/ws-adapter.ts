@@ -8,7 +8,8 @@ import type { TWooksHandler, Wooks, WooksUpgradeHandler } from 'wooks'
 import { WooksAdapterBase } from 'wooks'
 
 import { createDefaultWsServerAdapter } from './adapters/ws-adapter-default'
-import { setAdapterState } from './composables/state'
+import { setAdapterState, wsAdapterStateKey, wsConnectionKey } from './composables/state'
+import type { WsAdapterState } from './composables/state'
 import { createWsConnectionContext, createWsMessageContext } from './event-ws'
 import type {
   TWooksWsOptions,
@@ -22,7 +23,32 @@ import { WsError } from './ws-error'
 import { WsRoomManager } from './ws-room-manager'
 
 const DEFAULT_HEARTBEAT_INTERVAL = 30_000
+/** How long `close()` waits for clients to answer before it drops them. */
+const CLOSE_TIMEOUT = 2000
 const DEFAULT_MAX_MESSAGE_SIZE = 1024 * 1024 // 1 MB
+
+/**
+ * How much a client may send before `onConnect` accepts it. The bytes limit is
+ * `maxMessageSize` when that is larger.
+ */
+const MAX_HELD_MESSAGES = 1000
+const MAX_HELD_BYTES = 1024 * 1024 // 1 MB
+
+/**
+ * Events registered with `onMessage()`, per Wooks instance: every WS adapter of the instance
+ * serves them. The router is shared with HTTP, CLI and workflow routes, so a client's `event` is
+ * looked up in it only when it is one of these.
+ */
+const messageEvents = new WeakMap<Wooks, Set<string>>()
+
+function messageEventsOf(wooks: Wooks): Set<string> {
+  let events = messageEvents.get(wooks)
+  if (!events) {
+    events = new Set()
+    messageEvents.set(wooks, events)
+  }
+  return events
+}
 
 // WS-owned context keys for upgrade data (set by HTTP adapter via the contract)
 const upgradeReqKey = key<IncomingMessage>('ws:upgrade-req')
@@ -34,11 +60,17 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
   protected logger: TConsoleBase
   protected eventContextOptions: EventContextOptions
   private readonly connections = new Map<string, WsConnection>()
+  /** Every connection whose socket is not closed yet: also the pending and the refused ones. */
+  private readonly sockets = new Set<WsConnection>()
+  private terminateTimer?: ReturnType<typeof setTimeout>
   private readonly roomManager: WsRoomManager
   private readonly wsServer: WsServerInstance
   private readonly opts: TWooksWsOptions
   private readonly serializer: (msg: WsReplyMessage | WsPushMessage) => string | Buffer
   private readonly parser: (raw: Buffer | string) => WsClientMessage
+  private readonly maxMessageSize: number
+  private readonly events: Set<string>
+  private readonly state: WsAdapterState
 
   private onConnectHandler?: TWooksHandler
   private onDisconnectHandler?: TWooksHandler
@@ -69,18 +101,21 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
     this.eventContextOptions = this.getEventContextOptions()
     this.serializer = resolvedOpts.messageSerializer ?? JSON.stringify
     this.parser = resolvedOpts.messageParser ?? defaultParser
-    this.roomManager = new WsRoomManager(resolvedOpts.broadcastTransport)
+    this.maxMessageSize = resolvedOpts.maxMessageSize ?? DEFAULT_MAX_MESSAGE_SIZE
+    this.events = messageEventsOf(this.wooks)
+    this.roomManager = new WsRoomManager(resolvedOpts.broadcastTransport, this.logger)
 
     const adapter = resolvedOpts.wsServerAdapter ?? createDefaultWsServerAdapter()
-    this.wsServer = adapter.create()
+    this.wsServer = adapter.create({ maxPayload: this.maxMessageSize })
 
     // Expose adapter state to composables
-    setAdapterState({
+    this.state = {
       connections: this.connections,
       roomManager: this.roomManager,
       serializer: this.serializer,
       wooks: this.wooks as unknown as Wooks,
-    })
+    }
+    setAdapterState(this.state)
   }
 
   /** Register a handler that runs when a new WebSocket connection is established. */
@@ -93,12 +128,16 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
     this.onDisconnectHandler = handler
   }
 
-  /** Register a routed message handler. Uses the standard Wooks router internally. */
+  /**
+   * Register a routed message handler. Uses the standard Wooks router internally.
+   * Clients can only reach events registered here, not other routes of a shared router.
+   */
   onMessage<ResType = unknown, ParamsType = Record<string, string | string[]>>(
     event: string,
     path: string,
     handler: TWooksHandler<ResType>,
   ) {
+    this.events.add(event)
     return this.on<ResType, ParamsType>(event, path, handler)
   }
 
@@ -141,14 +180,29 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
     })
   }
 
-  /** Stop the server and clean up. */
+  /**
+   * Stop the server and clean up. Clients that have not closed after 2 seconds are dropped, so
+   * that a silent one does not keep the HTTP server from stopping.
+   */
   close(): void {
     this.stopHeartbeat()
     this.wsServer.close()
-    for (const conn of this.connections.values()) {
+    for (const conn of this.sockets) {
+      if (conn.phase === 'connecting') {
+        this.endConnection(conn)
+      }
       conn.close(1001, 'Server shutting down')
     }
     this.connections.clear()
+    if (this.sockets.size > 0 && !this.terminateTimer) {
+      this.terminateTimer = setTimeout(() => {
+        this.terminateTimer = undefined
+        for (const conn of this.sockets) {
+          conn.ws.terminate?.()
+        }
+      }, CLOSE_TIMEOUT)
+      this.terminateTimer.unref?.()
+    }
   }
 
   /** Returns the underlying HTTP server (if any). */
@@ -174,44 +228,71 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
         const connectionCtx = current()
         const connection = new WsConnection(id, ws, connectionCtx, this.serializer)
 
-        // Run onConnect handler
+        connectionCtx.setOwn(wsConnectionKey, connection)
+        connectionCtx.setOwn(wsAdapterStateKey, this.state)
+        this.sockets.add(connection)
+        this.attachListeners(connection)
+
+        let result: unknown
         try {
-          if (this.onConnectHandler) {
-            const result = this.onConnectHandler()
-            if (
-              result !== null &&
-              result !== undefined &&
-              typeof (result as any).then === 'function'
-            ) {
-              return (result as Promise<unknown>)
-                .then(() => this.acceptConnection(connection))
-                .catch((error) => this.rejectConnection(connection, error))
-            }
-          }
-          this.acceptConnection(connection)
+          result = this.onConnectHandler?.()
         } catch (error) {
           this.rejectConnection(connection, error)
+          return
         }
+        if (
+          result !== null &&
+          result !== undefined &&
+          typeof (result as Promise<unknown>).then === 'function'
+        ) {
+          return (result as Promise<unknown>).then(
+            () => this.acceptConnection(connection),
+            (error) => this.rejectConnection(connection, error),
+          )
+        }
+        this.acceptConnection(connection)
       })
     })
   }
 
-  private acceptConnection(connection: WsConnection): void {
-    this.connections.set(connection.id, connection)
-    this.logger.debug(`WS connected: ${connection.id}`)
-
+  /**
+   * Runs right after the handshake, before `onConnect`: a bad frame on a socket without an
+   * 'error' listener ends the process, and what the client does while `onConnect` is pending
+   * (a message, leaving) must not go unnoticed.
+   */
+  private attachListeners(connection: WsConnection): void {
     const ws = connection.ws
 
     ws.on('message', (raw: Buffer | string) => {
-      this.handleMessage(connection, raw)
+      if (!connection.isOpen) {
+        // Closed by the server: a client may ignore the close frame and go on sending
+        return
+      }
+      if (connection.phase === 'open') {
+        this.handleMessage(connection, raw)
+      } else if (connection.phase === 'connecting') {
+        this.holdMessage(connection, raw)
+      }
     })
 
     ws.on('close', () => {
-      this.handleClose(connection)
+      this.sockets.delete(connection)
+      if (this.sockets.size === 0) {
+        clearTimeout(this.terminateTimer)
+        this.terminateTimer = undefined
+      }
+      const accepted = connection.phase === 'open'
+      this.endConnection(connection)
+      if (accepted) {
+        this.handleClose(connection)
+      }
     })
 
-    ws.on('error', (err: Error) => {
-      this.logger.error(`WS error [${connection.id}]:`, err)
+    ws.on('error', (err: Error & { code?: unknown }) => {
+      // `ws` marks what the client's frames caused (invalid, too large): not a server problem, and
+      // at error level any client could fill the log
+      const byClient = typeof err.code === 'string' && err.code.startsWith('WS_ERR_')
+      this.logger[byClient ? 'debug' : 'error'](`WS error [${connection.id}]:`, err)
     })
 
     ws.on('pong', () => {
@@ -219,27 +300,77 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
     })
   }
 
+  /** Keeps a message that arrived before `onConnect` settled; closes a client that sends too much. */
+  private holdMessage(connection: WsConnection, raw: Buffer | string): void {
+    const held = (connection.held ??= { messages: [], bytes: 0 })
+    held.messages.push(raw)
+    held.bytes += messageSize(raw)
+    if (
+      held.messages.length > MAX_HELD_MESSAGES ||
+      held.bytes > Math.max(MAX_HELD_BYTES, this.maxMessageSize)
+    ) {
+      this.logger.debug(`WS closed: too many messages before onConnect settled [${connection.id}]`)
+      this.endConnection(connection)
+      connection.close(1008, 'Too many messages before the connection was accepted')
+    }
+  }
+
+  private endConnection(connection: WsConnection): void {
+    connection.phase = 'closed'
+    connection.held = undefined
+  }
+
+  private acceptConnection(connection: WsConnection): void {
+    if (connection.phase === 'closed' || !connection.isOpen) {
+      // The client left, or `onConnect` itself called `close()`: never listed and its messages are
+      // not handled, but `onDisconnect` still runs, so that it can undo what `onConnect` set up
+      this.endConnection(connection)
+      this.handleClose(connection)
+      return
+    }
+    connection.phase = 'open'
+    this.connections.set(connection.id, connection)
+    this.logger.debug(`WS connected: ${connection.id}`)
+
+    const held = connection.held
+    if (held) {
+      connection.held = undefined
+      for (const raw of held.messages) {
+        if (!connection.isOpen) {
+          return // a handler closed the connection
+        }
+        this.handleMessage(connection, raw)
+      }
+    }
+  }
+
   private rejectConnection(connection: WsConnection, error: unknown): void {
     const code = error instanceof WsError ? error.code : 500
     const message = error instanceof Error ? error.message : 'Connection rejected'
     this.logger.debug(`WS rejected: ${message}`)
     const wsCloseCode = code === 401 || code === 403 ? 1008 : 1011
+    this.endConnection(connection)
     connection.close(wsCloseCode, message)
   }
 
   // ── Message handler ──────────────────────────────────────────────
 
   private handleMessage(connection: WsConnection, raw: Buffer | string): void {
-    const maxSize = this.opts.maxMessageSize ?? DEFAULT_MAX_MESSAGE_SIZE
-    const size = typeof raw === 'string' ? Buffer.byteLength(raw) : raw.length
-    if (size > maxSize) {
-      this.logger.debug(`WS message too large (${size} > ${maxSize}), dropping`)
+    // The default `ws` server refuses it while reading the frame; this covers a custom server
+    // adapter that ignores `maxPayload`
+    const size = messageSize(raw)
+    if (size > this.maxMessageSize) {
+      this.logger.debug(`WS message too large (${size} > ${this.maxMessageSize}), closing`)
+      connection.close(1009, 'Message too large')
       return
     }
 
     let msg: WsClientMessage
     try {
       msg = this.parser(raw)
+      if (typeof msg.event !== 'string' || typeof msg.path !== 'string') {
+        throw new TypeError('Invalid WS message: missing event or path')
+      }
     } catch {
       this.logger.debug('WS message parse failed, dropping')
       return
@@ -252,7 +383,15 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
       { data, rawMessage: raw, messageId, messagePath: path, messageEvent: event },
       () => {
         const msgCtx = current()
-        const handlers = this.wooks.lookupHandlers(event, path, msgCtx)
+        let handlers: TWooksHandler[] | null
+        try {
+          const match = this.events.has(event) ? this.wooks.matchRoute(event, path) : null
+          handlers = this.wooks.applyRoute(event, match, msgCtx)
+        } catch (error) {
+          // Thrown from the socket's listener it would end the process
+          this.handleHandlerError(error, connection, messageId)
+          return
+        }
 
         if (!handlers) {
           if (messageId !== undefined) {
@@ -417,15 +556,14 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
   }
 }
 
-// ── Default parser ─────────────────────────────────────────────────
+// ── Message helpers ────────────────────────────────────────────────
 
 function defaultParser(raw: Buffer | string): WsClientMessage {
-  const str = typeof raw === 'string' ? raw : raw.toString('utf8')
-  const parsed = JSON.parse(str) as WsClientMessage
-  if (typeof parsed.event !== 'string' || typeof parsed.path !== 'string') {
-    throw new TypeError('Invalid WS message: missing event or path')
-  }
-  return parsed
+  return JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8')) as WsClientMessage
+}
+
+function messageSize(raw: Buffer | string): number {
+  return typeof raw === 'string' ? Buffer.byteLength(raw) : raw.length
 }
 
 // ── Factory ────────────────────────────────────────────────────────

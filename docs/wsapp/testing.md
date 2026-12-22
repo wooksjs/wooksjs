@@ -9,7 +9,7 @@ This package is in an experimental phase. The API may change without following s
 [[toc]]
 
 ::: warning Adapter required for some composables
-`useWsConnection()`, `useWsRooms()` and `useWsServer()` require a constructed `WooksWs` adapter even in tests — construct one once in test setup:
+`useWsRooms()` and `useWsServer()` require a constructed `WooksWs` adapter even in tests — construct one once in test setup:
 
 ```ts
 import { beforeAll } from 'vitest'
@@ -19,9 +19,9 @@ beforeAll(() => {
   createWsApp()
 })
 ```
-
-On a test context, only `id`, `close` and `context` of `useWsConnection()` are usable — `send()` resolves the connection from the adapter's connection map, which does not contain the mock test connection.
 :::
+
+`useWsConnection()` works on a test context without an adapter; its `send()` and `close()` go to a mock socket and do nothing.
 
 ## Test Utilities
 

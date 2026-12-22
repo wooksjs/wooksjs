@@ -3,7 +3,8 @@ import { getAdapterState } from './state'
 
 /**
  * Provides server-wide operations. Available in any context.
- * Not a `defineWook` — reads directly from the adapter state.
+ * Not a `defineWook` — reads directly from the adapter state: of the connection's adapter inside a
+ * WS handler, of the adapter constructed last elsewhere.
  */
 export function useWsServer() {
   const state = getAdapterState()

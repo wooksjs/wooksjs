@@ -43,7 +43,7 @@ ws.onMessage('join', '/teams/:team/channels/:channel', () => {
 
 ### Automatic cleanup
 
-When a connection closes, it is automatically removed from all rooms. You don't need to call `leave()` in `onDisconnect`.
+When a connection closes, it is automatically removed from all rooms. You don't need to call `leave()` in `onDisconnect`. A `join()` that runs after the connection closed (e.g. after an `await` in the handler) does nothing.
 
 ### Listing rooms
 
@@ -123,7 +123,7 @@ conn?.send('notification', '/private', { text: 'Hello' })
 | `send(event, path, data?, params?)` | Push a message to this connection |
 | `reply(id, data?)` | Send an RPC reply with the given correlation ID |
 | `replyError(id, code, message)` | Send an RPC error reply |
-| `close(code?, reason?)` | Close the underlying WebSocket |
+| `close(code?, reason?)` | Close the underlying WebSocket. A reason longer than 123 bytes is cut |
 
 All sends silently no-op when the socket is not OPEN.
 
@@ -199,6 +199,8 @@ When a transport is provided:
 - `join()` subscribes to the channel `ws:room:<room-path>` when the first local connection joins the room
 - `broadcast()` publishes to the channel; other instances receive and forward to their local connections
 - `leave()` / disconnect unsubscribes when the last local connection leaves a room
+
+A transport method that throws or rejects is logged as an error; local delivery and the handler are not affected. The call is not retried.
 
 ::: warning Transport must not redeliver own messages
 Local members are served directly before the publish. Your transport must **not** redeliver messages published by the same instance — plain Redis pub/sub redelivers to the publishing process, causing every local member to receive each broadcast twice. Wrap payloads with an instance ID and skip inbound messages whose instance ID matches your own.

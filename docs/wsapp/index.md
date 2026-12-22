@@ -174,7 +174,7 @@ In standalone mode, all connections are accepted — there's no HTTP upgrade rou
 
 ### Shutting down
 
-Shut down with `ws.close()` — it stops the heartbeat and closes every connection with code `1001` (Server shutting down). Note that `close()` does not close the underlying HTTP server created by `listen()`; retrieve it with `ws.getServer()` and close it yourself:
+Shut down with `ws.close()` — it stops the heartbeat and closes every connection with code `1001` (Server shutting down); a client that has not answered after 2 seconds is dropped. Note that `close()` does not close the underlying HTTP server created by `listen()`; retrieve it with `ws.getServer()` and close it yourself:
 
 ```ts
 ws.close()

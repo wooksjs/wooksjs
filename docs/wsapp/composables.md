@@ -25,7 +25,7 @@ ws.onMessage('query', '/me', () => {
 |----------|------|-------------|
 | `id` | `string` | Unique connection ID (`crypto.randomUUID()`) |
 | `send` | `(event, path, data?, params?) => void` | Send a push message directly to this connection |
-| `close` | `(code?, reason?) => void` | Close the underlying WebSocket |
+| `close` | `(code?, reason?) => void` | Close the underlying WebSocket. A reason longer than 123 bytes (the protocol limit) is cut |
 | `context` | `EventContext` | The connection-level event context |
 
 ### Direct push to a connection
@@ -118,7 +118,7 @@ See [Rooms & Broadcasting](/wsapp/rooms) for a detailed guide.
 
 ## useWsServer
 
-Server-wide state: all connections, global broadcast, room queries. Available anywhere — including outside event contexts — once a `WooksWs` adapter has been constructed; it throws `[event-ws] No active WooksWs adapter` otherwise. With multiple `WooksWs` instances in one process, it reads the most recently constructed one.
+Server-wide state: all connections, global broadcast, room queries. Available anywhere — including outside event contexts — once a `WooksWs` adapter has been constructed; it throws `[event-ws] No active WooksWs adapter` otherwise. With multiple `WooksWs` instances in one process, inside a WS handler it reads the instance the connection belongs to, elsewhere the most recently constructed one.
 
 ```ts
 import { useWsServer } from '@wooksjs/event-ws'
@@ -259,9 +259,19 @@ ws.onConnect(() => {
 })
 ```
 
+`onConnect` may be async. Messages the client sends before it settles are held and handled in order once the connection is accepted (see [limits](/wsapp/protocol#edge-cases)); a rejected connection's messages are discarded. Until it is accepted, the connection is not listed in `useWsServer().connections()`.
+
+The error message becomes the close reason, cut to 123 bytes (the protocol limit).
+
 ### onDisconnect
 
-Runs when a connection closes. Use it for cleanup. Room membership is cleaned up automatically — you don't need to call `leave()` here.
+Runs when a connection closes. Use it to clean up what `onConnect` set up. Room membership is cleaned up automatically — you don't need to call `leave()` here.
+
+It runs once for every connection `onConnect` accepted, also when the client leaves while an async `onConnect` is pending (then right after `onConnect` succeeds). It does not run for rejected connections.
+
+Calling `close()` in `onConnect` and returning normally also refuses the connection: it is not listed and its messages are not handled, but since `onConnect` succeeded, `onDisconnect` runs. To refuse without `onDisconnect`, throw.
+
+Once the server has called `close()` on a connection, messages it still receives from the client are ignored.
 
 ```ts
 ws.onDisconnect(() => {
@@ -301,7 +311,7 @@ All options accepted by `createWsApp()` — pass them as the only argument in st
 | `heartbeatInterval` | `30000` | Ms between heartbeat pings (standalone mode only). `0` disables. |
 | `messageParser` | `JSON.parse` | Custom deserializer for incoming messages. See [Custom Serialization](/wsapp/protocol#custom-serialization). |
 | `messageSerializer` | `JSON.stringify` | Custom serializer for outgoing messages. See [Custom Serialization](/wsapp/protocol#custom-serialization). |
-| `maxMessageSize` | 1 MB | Incoming messages exceeding this size are silently dropped. |
-| `wsServerAdapter` | wraps `ws` | Plug-in point for alternative WS engines (e.g. uWebSockets.js, Bun). An object implementing `WsServerAdapter` (`create(): WsServerInstance`); the default wraps the `ws` package in `noServer` mode. |
+| `maxMessageSize` | 1 MB | Largest incoming message, in bytes. A larger one closes the connection with code `1009`. |
+| `wsServerAdapter` | wraps `ws` | Plug-in point for alternative WS engines (e.g. uWebSockets.js, Bun). An object implementing `WsServerAdapter` (`create({ maxPayload }): WsServerInstance`, where `maxPayload` is `maxMessageSize`); the default wraps the `ws` package in `noServer` mode. |
 | `broadcastTransport` | local only | Cross-instance broadcast transport. See [Multi-Instance Broadcasting](/wsapp/rooms#multi-instance-broadcasting). |
 | `logger` | built-in | Logger instance. See [Logging](/wsapp/logging). |
