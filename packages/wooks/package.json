@@ -43,8 +43,8 @@
     "build": "rolldown -c ../../rolldown.config.mjs"
   },
   "dependencies": {
-    "@prostojs/logger": "^0.4.3",
-    "@prostojs/router": "^0.3.7",
+    "@prostojs/logger": "^0.4.4",
+    "@prostojs/router": "^0.3.8",
     "@wooksjs/event-core": "workspace:^"
   },
   "devDependencies": {

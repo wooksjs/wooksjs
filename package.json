@@ -47,7 +47,7 @@
     "@commitlint/cli": "^19.8.1",
     "@commitlint/config-conventional": "^19.8.1",
     "@prostojs/dye": "^0.5.0",
-    "@prostojs/logger": "^0.4.3",
+    "@prostojs/logger": "^0.4.4",
     "@types/node": "^22.20.1",
     "chart.js": "^4.5.1",
     "conventional-changelog-cli": "^5.0.0",
