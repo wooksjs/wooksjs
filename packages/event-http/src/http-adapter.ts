@@ -138,7 +138,8 @@ export interface TWooksHttpOptions {
    * ```ts
    * createHttpApp({
    *   resolveLocale: () =>
-   *     useCookies().getCookie('lang') ?? useAcceptLanguage().negotiate(['en', 'de'], 'en'),
+   *     ['en', 'de'].find((lang) => lang === useCookies().getCookie('lang')) ??
+   *     useAcceptLanguage().negotiate(['en', 'de'], 'en'),
    * })
    * ```
    */

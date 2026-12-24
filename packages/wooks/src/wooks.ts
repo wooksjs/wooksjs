@@ -83,7 +83,9 @@ export class Wooks {
     if (this.logger instanceof ProstoLogger) {
       return this.logger.createTopic(topic)
     }
-    return this.logger
+    // any other logger that supports topics, as for `useLogger(topic)`
+    const logger = this.logger as TConsoleBase & { createTopic?: (name: string) => TConsoleBase }
+    return logger.createTopic?.(topic) ?? this.logger
   }
 
   /** Returns the current logger configuration options. */

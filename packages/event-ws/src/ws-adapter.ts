@@ -50,6 +50,15 @@ function messageEventsOf(wooks: Wooks): Set<string> {
   return events
 }
 
+/** Names under which other events are routed: a message event of this name gets a route of its own. */
+const OTHER_METHODS =
+  /^(?:\*|GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|CONNECT|TRACE|UPGRADE|CLI|WF_STEP|WF_FLOW)$/u
+
+/** The method a message event is registered under in the shared router. */
+function routeMethod(event: string): string {
+  return OTHER_METHODS.test(event) ? `WS:${event}` : event
+}
+
 // WS-owned context keys for upgrade data (set by HTTP adapter via the contract)
 const upgradeReqKey = key<IncomingMessage>('ws:upgrade-req')
 const upgradeSocketKey = key<Duplex>('ws:upgrade-socket')
@@ -138,7 +147,7 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
     handler: TWooksHandler<ResType>,
   ) {
     this.events.add(event)
-    return this.on<ResType, ParamsType>(event, path, handler)
+    return this.on<ResType, ParamsType>(routeMethod(event), path, handler)
   }
 
   /**
@@ -394,7 +403,9 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
         const msgCtx = current()
         let handlers: TWooksHandler[] | null
         try {
-          const match = this.events.has(event) ? this.wooks.matchRoute(event, path) : null
+          const match = this.events.has(event)
+            ? this.wooks.matchRoute(routeMethod(event), path)
+            : null
           handlers = this.wooks.applyRoute(event, match, msgCtx)
         } catch (error) {
           // Thrown from the socket's listener it would end the process

@@ -125,6 +125,24 @@ it('a plain HTTP request to the server of listen() is told to upgrade', async ()
   expect(res.headers.get('upgrade')).toBe('websocket')
 })
 
+it('a message event named like an HTTP method is no HTTP route, and the other way round', async () => {
+  const { port, connect } = await serve('integrated', (ws, wooks) => {
+    ws.onMessage('GET', '/item', () => 'message')
+    wooks.on('GET', '/secret', () => 'secret')
+  })
+  expect((await fetch(`http://127.0.0.1:${port}/item`)).status).toBe(404)
+  expect(await (await fetch(`http://127.0.0.1:${port}/secret`)).text()).toBe('secret')
+  const client = await connect()
+  client.send({ event: 'GET', path: '/item', id: 1 })
+  client.send({ event: 'GET', path: '/secret', id: 2 })
+  await vi.waitFor(() => {
+    expect(client.received).toEqual([
+      { id: 1, data: 'message' },
+      { id: 2, error: { code: 404, message: 'Not found' } },
+    ])
+  })
+})
+
 it.each<[string, () => unknown, number]>([
   ['returns an HttpError', () => new HttpError(401), 401],
   ['resolves to an HttpError', async () => new HttpError(403), 403],
