@@ -543,7 +543,7 @@ A token in the request wins over `wfid`: a request that carries a live token res
 - **Dead on a start:** a request with `wfid` ignores a cookie token that is gone or malformed (`WF_EXPIRED` / `WF_INVALID_TOKEN`).
 - **Dead on a resume:** a request without `wfid` answers 410 and leaves the cookie alone, so a double submit cannot lose the token that the other request keeps or restores.
 
-A request whose cookie token is ignored runs exactly as if it had been sent without the cookie: a start passes its own access checks, and its in-band pause sets the new token. The run behind the ignored token is not consumed and stays resumable where it belongs, until its expiry, but once the cookie is replaced this browser no longer holds its token. A token sent in the body or query is never ignored.
+A request whose cookie token is ignored runs exactly as if it had been sent without the cookie: a start passes its own access checks, and its in-band pause sets the new token. The run behind the ignored token is not consumed and stays resumable where it belongs, until its expiry, but once the cookie is replaced this browser no longer holds its token. A token sent in the body or query is never ignored, as long as `token.read` lists that source.
 
 Send `wfid` only to start. A resume that also sends `wfid` starts a new run when its cookie token is gone. That includes a client that resumes through the cookie by sending `wfid`, as `@atscript/vue-wf` `start()` does with cookie transport to resume after a reload. If another request of the same run is in flight, that request has consumed the token, so the client forks a **new** run. It is the same browser and the same principal, so nothing is bypassed. Clients should not start while a request of the run is in flight.
 

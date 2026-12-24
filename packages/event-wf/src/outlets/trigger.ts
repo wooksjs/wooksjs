@@ -99,21 +99,13 @@ export async function handleWfOutletRequest(
   const queryParams = params()
 
   // Body values are untrusted JSON — they may be arrays/objects, not strings.
-  let token: unknown
-  let tokenSource: 'body' | 'query' | 'cookie' | undefined
-  for (const source of tokenRead) {
-    if (source === 'body') {
-      token = body?.[tokenName]
-    } else if (source === 'query') {
-      token = queryParams.get(tokenName) ?? undefined
-    } else if (source === 'cookie') {
-      token = getCookie(tokenName) ?? undefined
-    }
-    if (token) {
-      tokenSource = source
-      break
-    }
+  const tokenIn = {
+    body: () => body?.[tokenName],
+    query: () => queryParams.get(tokenName),
+    cookie: () => getCookie(tokenName),
   }
+  const sources = tokenRead.filter((source) => tokenIn[source]?.())
+  const token: unknown = sources.length > 0 ? tokenIn[sources[0]]() : undefined
 
   const tokenWrite = tok.write ?? 'body'
   const wfid = body?.[wfidName] ?? queryParams.get(wfidName) ?? undefined
@@ -128,7 +120,7 @@ export async function handleWfOutletRequest(
     cookieHoldsToken:
       tokenWrite === 'cookie' && typeof token === 'string' && getCookie(tokenName) === token,
     // Never a token the client sent explicitly (body / query): only a cookie the browser kept
-    cookieOnly: tokenSource === 'cookie' && !body?.[tokenName] && !queryParams.get(tokenName),
+    cookieOnly: sources.length > 0 && sources.every((source) => source === 'cookie'),
   }
   // Everything that reads or writes state, or delivers, runs inside `around`.
   const run = () => runTrigger(config, deps, request)

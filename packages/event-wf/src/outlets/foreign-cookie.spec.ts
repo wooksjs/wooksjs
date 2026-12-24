@@ -228,3 +228,16 @@ describe('a token the client sent itself is never ignored', () => {
     expect((await send(post)).result.step).toBe('login')
   })
 })
+
+describe('only the sources the trigger reads count as sent by the client', () => {
+  it.each(['body', 'query'] as const)('a token in an unread %s changes nothing', async (where) => {
+    const { post, on, alive } = setup()
+    const login = (await post({ wfid: 'login' })).cookie!
+    const cookieRead = on({ token: { write: 'cookie', read: ['cookie'] } })
+    const recover = await (where === 'body'
+      ? cookieRead({ wfid: 'recover', wfs: 'junk' }, login)
+      : cookieRead({ wfid: 'recover' }, login, 'junk'))
+    expect(recover.result.step).toBe('recover')
+    expect(await alive(login)).not.toBeNull()
+  })
+})
