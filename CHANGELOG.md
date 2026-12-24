@@ -1,3 +1,9 @@
+## [0.8.26](https://github.com/wooksjs/wooksjs/compare/v0.8.25...v0.8.26) (2026-12-24)
+
+
+### Bug Fixes
+
+* binary formats in ws-client, schemaId is the registered flow id, params in withHttpContext() ([a876b2c](https://github.com/wooksjs/wooksjs/commit/a876b2c54867decd8f437571603bff3e4f260bfa))
 ## [0.8.25](https://github.com/wooksjs/wooksjs/compare/v0.8.24...v0.8.25) (2026-12-24)
 
 
