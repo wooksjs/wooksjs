@@ -1,14 +1,16 @@
+import type { WsFrame } from './types'
+
 /** Queue for outbound messages that accumulate while disconnected. */
 export class MessageQueue {
-  private readonly queue: string[] = []
+  private readonly queue: WsFrame[] = []
 
   /** Enqueue a serialized message. */
-  enqueue(serialized: string): void {
+  enqueue(serialized: WsFrame): void {
     this.queue.push(serialized)
   }
 
   /** Flush all queued messages via the provided send function. Returns number flushed. */
-  flush(send: (data: string) => void): number {
+  flush(send: (data: WsFrame) => void): number {
     const count = this.queue.length
     for (const msg of this.queue) {
       send(msg)

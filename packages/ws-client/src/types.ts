@@ -50,6 +50,9 @@ export interface WsClientReconnectOptions {
   backoff?: 'linear' | 'exponential'
 }
 
+/** A serialized message: a string is sent as a text frame, bytes as a binary frame. */
+export type WsFrame = string | ArrayBuffer | Uint8Array
+
 /** Options for {@link WsClient} / {@link createWsClient}. */
 export interface WsClientOptions {
   /** Protocols passed to the WebSocket constructor. */
@@ -58,10 +61,13 @@ export interface WsClientOptions {
   reconnect?: boolean | WsClientReconnectOptions
   /** Timeout for RPC calls in ms (default: 10000). */
   rpcTimeout?: number
-  /** Custom message parser. Default: JSON.parse. */
-  messageParser?: (raw: string) => WsReplyMessage | WsPushMessage
-  /** Custom message serializer. Default: JSON.stringify. */
-  messageSerializer?: (msg: WsClientMessage) => string
+  /**
+   * Custom message parser. Default: `JSON.parse`. Gets a string for a text frame and an
+   * `ArrayBuffer` for a binary one (MessagePack, CBOR).
+   */
+  messageParser?(raw: string | ArrayBuffer): WsReplyMessage | WsPushMessage
+  /** Custom message serializer. Default: `JSON.stringify`. Bytes are sent as a binary frame. */
+  messageSerializer?: (msg: WsClientMessage) => WsFrame
   /** @internal For testing only — override the WebSocket constructor. */
   _WebSocket?: new (url: string, protocols?: string | string[]) => WebSocket
 }

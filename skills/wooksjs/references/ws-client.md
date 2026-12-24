@@ -59,8 +59,8 @@ The client connects immediately on construction -- there is no `connect()` metho
 | `protocols`         | —                | WebSocket sub-protocols (`string \| string[]`)                     |
 | `reconnect`         | disabled         | `true` for defaults, or a [WsClientReconnectOptions](#reconnection) object |
 | `rpcTimeout`        | `10000`          | ms before `call()` rejects with code 408                           |
-| `messageParser`     | `JSON.parse`     | `(raw: string) => WsReplyMessage \| WsPushMessage`                 |
-| `messageSerializer` | `JSON.stringify` | `(msg: WsClientMessage) => string`                                 |
+| `messageParser`     | `JSON.parse`     | `(raw: string \| ArrayBuffer) => WsReplyMessage \| WsPushMessage` (text frame: string, binary frame: ArrayBuffer) |
+| `messageSerializer` | `JSON.stringify` | `(msg: WsClientMessage) => string \| ArrayBuffer \| Uint8Array` (bytes = binary frame, e.g. MessagePack) |
 
 ---
 

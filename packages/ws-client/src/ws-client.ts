@@ -4,6 +4,7 @@ import type {
   WsPushHandler,
   WsPushMessage,
   WsReplyMessage,
+  WsFrame,
 } from './types'
 import { WsClientError } from './ws-client-error'
 import { addListener, eachListener } from './listeners'
@@ -44,8 +45,8 @@ export class WsClient {
   private readonly url: string
   private readonly protocols: string | string[] | undefined
   private readonly rpcTimeout: number
-  private readonly serializer: (msg: WsClientMessage) => string
-  private readonly parser: (raw: string) => WsReplyMessage | WsPushMessage
+  private readonly serializer: (msg: WsClientMessage) => WsFrame
+  private readonly parser: (raw: string | ArrayBuffer) => WsReplyMessage | WsPushMessage
   private readonly WsImpl: WsConstructor
 
   private readonly rpc: RpcTracker
@@ -69,7 +70,8 @@ export class WsClient {
     this.rpcTimeout = options?.rpcTimeout ?? DEFAULT_RPC_TIMEOUT
     this.serializer = options?.messageSerializer ?? JSON.stringify
     this.parser =
-      options?.messageParser ?? (JSON.parse as (raw: string) => WsReplyMessage | WsPushMessage)
+      options?.messageParser ??
+      (JSON.parse as (raw: string | ArrayBuffer) => WsReplyMessage | WsPushMessage)
     this.WsImpl = getWebSocketImpl(options?._WebSocket as WsConstructor | undefined)
 
     this.rpc = new RpcTracker()
@@ -91,7 +93,7 @@ export class WsClient {
     const serialized = this.serializer(msg)
 
     if (this.isOpen()) {
-      this.ws!.send(serialized)
+      this.ws!.send(serialized as string)
     } else if (this.reconnector.enabled) {
       this.queue.enqueue(serialized)
     }
@@ -112,7 +114,7 @@ export class WsClient {
       msg.data = data
     }
     try {
-      this.ws!.send(this.serializer(msg))
+      this.ws!.send(this.serializer(msg) as string)
     } catch (error) {
       return Promise.reject(error as Error)
     }
@@ -213,11 +215,13 @@ export class WsClient {
     }
 
     const ws = new this.WsImpl(this.url, this.protocols)
+    // a binary frame reaches a custom `messageParser` as bytes, not as a Blob
+    ws.binaryType = 'arraybuffer'
     this.ws = ws
 
     ws.addEventListener('open', () => {
       this.reconnector.reset()
-      this.queue.flush((data) => ws.send(data))
+      this.queue.flush((data) => ws.send(data as string))
       this.resubscribe()
       eachListener(this.openHandlers, ({ listener }) => {
         listener()
@@ -247,11 +251,11 @@ export class WsClient {
     })
 
     ws.addEventListener('message', (ev: MessageEvent) => {
-      this.handleMessage(ev.data as string)
+      this.handleMessage(ev.data as string | ArrayBuffer)
     })
   }
 
-  private handleMessage(raw: string): void {
+  private handleMessage(raw: string | ArrayBuffer): void {
     let msg: WsReplyMessage | WsPushMessage
     try {
       msg = this.parser(raw)

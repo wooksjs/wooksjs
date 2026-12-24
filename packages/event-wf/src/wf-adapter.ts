@@ -485,6 +485,8 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
         `Workflow '${schemaId}' resolved to '${id}', expected '${opts.expectSchemaId}' — not started.`,
       )
     }
+    // the run knows its flow by the registered id, not by the caller's spelling (`user/42`)
+    wfCtx.setOwn(wfKind.keys.schemaId, id)
     if (init) {
       await init()
     }

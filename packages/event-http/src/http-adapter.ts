@@ -1,5 +1,12 @@
 import type { TConsoleBase } from '@prostojs/logger'
-import { current, run, setLocaleResolver, tryGetCurrent, useLocale } from '@wooksjs/event-core'
+import {
+  current,
+  routeParamsKey,
+  run,
+  setLocaleResolver,
+  tryGetCurrent,
+  useLocale,
+} from '@wooksjs/event-core'
 import type { EventContext, EventContextOptions, EventKindSeeds } from '@wooksjs/event-core'
 import { Buffer } from 'buffer'
 import http, { IncomingMessage, ServerResponse, STATUS_CODES } from 'http'
@@ -934,7 +941,10 @@ export class WooksHttp extends WooksAdapterBase {
     )
     const result = await this.createContext(
       { req, response, requestLimits: this.opts?.requestLimits },
-      () => fn(),
+      (ctx) => {
+        ctx.set(routeParamsKey, {})
+        return fn()
+      },
     )
     return { result, response }
   }

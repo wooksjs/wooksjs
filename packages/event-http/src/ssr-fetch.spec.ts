@@ -795,10 +795,12 @@ describe('WooksHttp.withHttpContext()', () => {
       const { url, method } = useRequest()
       const headers = useHeaders()
       const { getCookie } = useCookies()
-      return { url, method, auth: headers.authorization, session: getCookie('session') }
+      const { params } = useRouteParams()
+      return { url, method, auth: headers.authorization, session: getCookie('session'), params }
     })
 
     expect(result).toEqual({
+      params: {},
       url: '/page?x=1',
       method: 'GET',
       auth: 'Bearer viewer',

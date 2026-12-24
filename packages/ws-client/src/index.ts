@@ -8,4 +8,5 @@ export type {
   WsPushHandler,
   WsPushMessage,
   WsReplyMessage,
+  WsFrame,
 } from './types'

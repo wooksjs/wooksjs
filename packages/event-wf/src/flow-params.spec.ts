@@ -196,9 +196,25 @@ describe('resume dispatch is by registered id only', () => {
     app.flow('y', ['s'])
     await app.resume({ schemaId: 'x', indexes: [0], context: {} })
     await app.resume({ schemaId: '//y', indexes: [0], context: {} })
-    expect(ran).toEqual(['x', '//y'])
+    expect(ran).toEqual(['/x', 'y'])
     await expect(app.resume({ schemaId: 'x/', indexes: [0], context: {} })).rejects.toThrow(
       /Unknown schemaId/,
     )
   })
+})
+
+it('`schemaId` in a step is the registered flow id, at a start as after a resume', async () => {
+  const app = createWfApp<object>({ logger: quietLogger })
+  const seen: unknown[] = []
+  app.step('ask', {
+    handler: () => {
+      seen.push(useWfState().schemaId)
+      return useWfState().input() ? undefined : { inputRequired: 'x' }
+    },
+  })
+  app.flow('user/:id', ['ask'], undefined, () => void seen.push(useWfState().schemaId))
+  const paused = await app.start('/user/42', {})
+  await app.resume(paused.state, { input: 'y' })
+  expect(new Set(seen)).toEqual(new Set(['user/:id']))
+  expect(seen).toHaveLength(4)
 })
