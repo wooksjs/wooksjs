@@ -401,7 +401,7 @@ const strategy = new EncapsulatedStateStrategy({
 
 #### Expiry
 
-`defaultTtl` (ms) is how long a paused state stays resumable; leave it out (or pass a value that is not positive and finite) for states that never expire. A step that pauses with `expires` (an absolute ms timestamp) sets that pause's expiry instead of `defaultTtl`. For a [minted token](#minting-a-token-without-a-request), `mintWfToken()` returns the applied `expiresAt`, and later pauses under that token keep it: a step's `expires` can only shorten it, and `defaultTtl` does not apply.
+`defaultTtl` (ms) is how long a paused state stays resumable; leave it out (or pass a value that is not positive and finite) for states that never expire. A step that pauses with `expires` (an absolute ms timestamp) sets that pause's expiry instead of `defaultTtl`. A link keeps the expiry it was issued with: a token delivered [out of band](#tokendelivery) the one it was sent with, a [minted token](#minting-a-token-without-a-request) the `expiresAt` that `mintWfToken()` returned. On later pauses under that token a step's `expires` can only shorten it, and `defaultTtl` does not apply.
 
 To know the expiry before anything is persisted (to print "this link is valid until …" or store it next to an invite record), ask the strategy:
 
@@ -436,7 +436,7 @@ To drop the record of a link you refuse, call `strategy.consume(handle)`: it del
 
 The `wfs` token is a **workflow session credential**, not a per-step single-use token. It is minted on start, reused on every resume, and dies when the workflow finishes (or when an unexpected error burns the handle before the engine can re-persist). A pause gets a new token instead when it is delivered [out of band](#tokendelivery), after a step called [`renewStateToken()`](#renewing-the-token), or after a [strategy swap](#swapping-strategies).
 
-Each pause gets its own lifetime (the step's `expires`, else `defaultTtl`), counted from that pause, so a slow multi-step flow does not expire midway. A token from [`mintWfToken()`](#minting-a-token-without-a-request) is the exception: it is a link with a fixed expiry, and every pause under it keeps the expiry it was minted with (a step's `expires` can only shorten it).
+Each pause gets its own lifetime (the step's `expires`, else `defaultTtl`), counted from that pause, so a slow multi-step flow does not expire midway. A link is the exception: a token delivered [out of band](#tokendelivery) (an emailed 15-minute recovery link, a 7-day invitation) or one from [`mintWfToken()`](#minting-a-token-without-a-request) has a fixed expiry. Every pause under it keeps the expiry it was issued with, whatever `defaultTtl` is, and a step's `expires` can only shorten it. An email sent again carries a new token with its own lifetime. To give the pages behind the link more time than the link itself, call [`renewStateToken()`](#renewing-the-token) in the step that accepted it.
 
 What this means in practice:
 

@@ -25,11 +25,11 @@ import type { WfOutletTriggerConfig } from './types'
 import { renewStateToken, swapStrategy } from './use-wf-strategy'
 
 /*
- * A minted token keeps the expiry it was minted with for as long as the trigger re-uses its
- * handle: a form asked again after invalid input, or the next step, neither extends the link
- * nor shortens it (the strategy default does not apply); only a step `expires` can shorten it.
- * A new token (renewal, out-of-band delivery, strategy swap) and a flow started through the
- * trigger get their own lifetime on every pause.
+ * A link — a minted token, or one delivered out of band — keeps the expiry it was issued with for
+ * as long as the trigger re-uses its handle: a form asked again after invalid input, or the next
+ * step, neither extends the link nor shortens it (the strategy default does not apply); only a
+ * step `expires` can shorten it. A new token (renewal, out-of-band delivery, strategy swap) has its
+ * own lifetime; a flow started through the trigger gets one on every pause.
  */
 
 const NOW = 1_700_000_000_000
@@ -51,6 +51,8 @@ interface Input {
   renew?: boolean
   swap?: string
   email?: boolean
+  /** emailed with this step `expires` (ms from now) */
+  emailExpiresIn?: number
   fail?: boolean
   /** the step runs this long (ms) before answering */
   slow?: number
@@ -81,7 +83,8 @@ function makeApp(): WooksWf<Record<string, unknown>> {
         swapStrategy(input.swap)
       }
       if (input.email) {
-        return outletEmail('a@b.c', 'confirm')
+        const sent = outletEmail('a@b.c', 'confirm')
+        return input.emailExpiresIn ? { ...sent, expires: Date.now() + input.emailExpiresIn } : sent
       }
       if (!input.password) {
         const ask = outletHttp({ step: 'password', error: 'required' }).inputRequired
@@ -183,12 +186,12 @@ describe('a minted token keeps the expiry it was minted with', () => {
   )
 
   it.each([
-    ['renewStateToken()', { renew: true, password: 'x' }],
-    ['out-of-band delivery', { email: true }],
-    ['a strategy swap', { swap: 'other', password: 'x' }],
+    ['renewStateToken()', { renew: true, password: 'x' }, undefined],
+    ['out-of-band delivery', { email: true }, NOW + HOUR + DAY],
+    ['a strategy swap', { swap: 'other', password: 'x' }, undefined],
   ] as const)(
     'a new token from %s gets its own lifetime, without the minted bound',
-    async (_how, input) => {
+    async (_how, input, bound) => {
       const { app, state, post, stored, emailed } = setup(DAY)
       const minted = await mintWfToken(app, { wfid: 'invite', state, ttl: DAY })
       vi.setSystemTime(NOW + HOUR)
@@ -197,7 +200,7 @@ describe('a minted token keeps the expiry it was minted with', () => {
       const token: string = res.body?.wfs ?? emailed[0]
       expect(token).toEqual(expect.any(String))
       expect(token).not.toBe(minted.token)
-      expect(await stored(token)).toEqual({ expiresAt: NOW + HOUR + DAY, minted: undefined })
+      expect(await stored(token)).toEqual({ expiresAt: NOW + HOUR + DAY, minted: bound })
     },
   )
 
@@ -258,6 +261,110 @@ describe('a minted token keeps the expiry it was minted with', () => {
     const raw = rawHandle(minted.token)
     expect((await strategy.retrieve(raw))?.meta?.[WF_MINTED_EXPIRY_KEY]).toBe(NOW + DAY)
     expect((await store.get(raw))?.expiresAt).toBe(NOW + DAY) // not NOW + HOUR + DAY
+  })
+})
+
+describe('a token delivered out of band keeps the expiry it was sent with', () => {
+  const MIN = 60_000
+
+  /** Start, then email the link at NOW + HOUR; returns the emailed token. */
+  async function sendLink(kit: ReturnType<typeof setup>, input: Input = {}): Promise<string> {
+    const started = await kit.post({ wfid: 'invite' })
+    vi.setSystemTime(NOW + HOUR)
+    await kit.post({ wfs: started.body.wfs, input: { email: true, ...input } })
+    return kit.emailed.at(-1)!
+  }
+
+  it.each([
+    // [label, defaultTtl, step expiresIn of the email, lifetime the link was sent with]
+    ['a short link does not grow to the default', DAY, 15 * MIN, 15 * MIN],
+    ['a long link does not shrink to the default', DAY, 7 * DAY, 7 * DAY],
+    ['a link with no default to fall back to', undefined, 7 * DAY, 7 * DAY],
+    ['a link sent with the default does not slide', DAY, undefined, DAY],
+  ] as const)('%s', async (_label, defaultTtl, emailExpiresIn, life) => {
+    const kit = setup(defaultTtl)
+    const link = await sendLink(kit, { emailExpiresIn })
+    const sent = { expiresAt: NOW + HOUR + life, minted: NOW + HOUR + life }
+    expect(await kit.stored(link)).toEqual(sent)
+
+    vi.setSystemTime(NOW + HOUR + 5 * MIN)
+    // the form opens, is asked again, and the flow moves on: always the lifetime it was sent with
+    for (const input of [{}, {}, { password: 'x' }]) {
+      const page = await kit.post({ wfs: link, input })
+      expect(page.body.wfs).toBe(link)
+      expect(await kit.stored(link)).toEqual(sent)
+    }
+
+    vi.setSystemTime(NOW + HOUR + life + 1)
+    expect((await kit.post({ wfs: link })).error?.body?.code).toBe('WF_EXPIRED')
+  })
+
+  it('a link that never expires stays so', async () => {
+    const kit = setup(undefined)
+    const link = await sendLink(kit)
+    expect(await kit.stored(link)).toEqual({ expiresAt: undefined, minted: undefined })
+    await kit.post({ wfs: link, input: {} })
+    expect(await kit.stored(link)).toEqual({ expiresAt: undefined, minted: undefined })
+  })
+
+  it('a later step `expires` can shorten a pause, never extend the link', async () => {
+    const kit = setup(DAY)
+    const link = await sendLink(kit, { emailExpiresIn: 30 * MIN })
+    const minted = NOW + HOUR + 30 * MIN
+    await kit.post({ wfs: link, input: { expiresIn: 10 * MIN } })
+    expect(await kit.stored(link)).toEqual({ expiresAt: NOW + HOUR + 10 * MIN, minted })
+    await kit.post({ wfs: link, input: { expiresIn: 7 * DAY } })
+    expect(await kit.stored(link)).toEqual({ expiresAt: minted, minted })
+  })
+
+  it('a resend is a new link with the lifetime of its own email; the old link is dead', async () => {
+    const kit = setup(DAY)
+    const first = await sendLink(kit, { emailExpiresIn: 15 * MIN })
+    vi.setSystemTime(NOW + HOUR + 10 * MIN)
+    await kit.post({ wfs: first, input: { email: true, emailExpiresIn: 15 * MIN } })
+    const second = kit.emailed.at(-1)!
+    expect(second).not.toBe(first)
+    const at = NOW + HOUR + 25 * MIN
+    expect(await kit.stored(second)).toEqual({ expiresAt: at, minted: at })
+    await kit.post({ wfs: second, input: {} })
+    expect(await kit.stored(second)).toEqual({ expiresAt: at, minted: at })
+    expect((await kit.post({ wfs: first })).error?.body?.code).toBe('WF_EXPIRED')
+  })
+
+  it('a renewed token leaves the bound behind', async () => {
+    const kit = setup(DAY)
+    const link = await sendLink(kit, { emailExpiresIn: 15 * MIN })
+    const page = await kit.post({ wfs: link, input: { renew: true, password: 'x' } })
+    expect(page.body.wfs).not.toBe(link)
+    expect(await kit.stored(page.body.wfs)).toEqual({
+      expiresAt: NOW + HOUR + DAY,
+      minted: undefined,
+    })
+  })
+
+  it('a strategy that cannot report its default keeps at least a step `expires`', async () => {
+    const store = new WfStateStoreMemory()
+    const strategy = new TtlOnlyStrategy({ store, defaultTtl: DAY })
+    const emailed: string[] = []
+    const app = makeApp()
+    const post = (body: unknown) =>
+      postJson(
+        () =>
+          createOutletHandler(app)({
+            state: strategy,
+            outlets: [
+              createHttpOutlet(),
+              createEmailOutlet(async ({ token }) => {
+                emailed.push(token)
+              }),
+            ],
+          }),
+        body,
+      )
+    const started = await post({ wfid: 'invite' })
+    await post({ wfs: started.body.wfs, input: { email: true, emailExpiresIn: 15 * MIN } })
+    await post({ wfs: emailed[0], input: {} })
+    expect((await store.get(rawHandle(emailed[0])))?.expiresAt).toBe(NOW + 15 * MIN)
   })
 })
 

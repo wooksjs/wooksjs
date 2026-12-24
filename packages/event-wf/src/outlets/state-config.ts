@@ -127,8 +127,8 @@ export function callerMeta(
 
 /**
  * `state.meta` for a paused state: caller meta (kept from pause to pause; trigger-owned keys
- * stripped) plus the trigger's own `outlet` and, while re-using a handle, `restores` and the
- * minted expiry.
+ * stripped) plus the trigger's own `outlet`, `restores` while re-using a handle, and the expiry
+ * of a link.
  */
 export function pauseMeta(
   outlet: string,
@@ -146,16 +146,34 @@ export function pauseMeta(
   return meta
 }
 
-/** The expiry a minted token was issued with (`mintWfStateToken` records it); `undefined` = none. */
-export function mintedExpiry(meta: Record<string, unknown> | undefined): number | undefined {
-  const at = meta?.[WF_MINTED_EXPIRY_KEY]
+/** `at` when it is an absolute expiry; `undefined` = none (never, or unknown). */
+function expiryBound(at: unknown): number | undefined {
   return typeof at === 'number' && Number.isFinite(at) && at > 0 ? at : undefined
 }
 
 /**
+ * The expiry a link was issued with, recorded by `mintWfStateToken` and by an out-of-band pause;
+ * `undefined` = none.
+ */
+export function mintedExpiry(meta: Record<string, unknown> | undefined): number | undefined {
+  return expiryBound(meta?.[WF_MINTED_EXPIRY_KEY])
+}
+
+/**
+ * The expiry a token delivered out of band is sent with: the step's `expires`, else the default
+ * its strategy reports. Recorded as {@link mintedExpiry}.
+ */
+export function sentExpiry(
+  strategy: WfStateStrategy,
+  expires: number | undefined,
+): number | undefined {
+  return expiryBound(expires || strategy.expiresAtFor?.())
+}
+
+/**
  * Persist options for a pause: the step's `expires`, else the strategy default (`undefined`).
- * Under a minted token's re-used handle the expiry it was minted with holds instead, and a
- * step's `expires` can only shorten it.
+ * Under a link's expiry (`minted`) that one holds instead, and a step's `expires` can only
+ * shorten it.
  */
 export function pausePersistOptions(
   expires: number | undefined,

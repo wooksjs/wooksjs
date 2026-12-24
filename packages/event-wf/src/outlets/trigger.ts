@@ -19,6 +19,7 @@ import {
   pauseMeta,
   pausePersistOptions,
   pauseStrategy,
+  sentExpiry,
   strategyByName,
   unwrapToken,
   wrapToken,
@@ -392,9 +393,13 @@ async function runTrigger(
           : undefined
       // restoreOnError: the restore count stays with the handle while it is re-used.
       const restores = config.restoreOnError && reuseHandle ? (incoming?.restores ?? 0) : 0
-      // A minted token keeps the expiry it was issued with while its handle is re-used (a form
-      // asked again must not extend the link); a new token gets its own lifetime.
-      const minted = reuseHandle ? mintedExpiry(incoming?.meta) : undefined
+      // A link (minted, or sent out of band) keeps the expiry it was issued with while its handle
+      // is re-used: a form asked again must not extend it. A new token gets its own lifetime.
+      const minted = reuseHandle
+        ? mintedExpiry(incoming?.meta)
+        : outOfBand
+          ? sentExpiry(finalStrategy, output.expires)
+          : undefined
       const stateWithMeta: WfState = {
         ...(output.state as WfState),
         meta: pauseMeta(outletReq.outlet, restores, incoming?.meta, minted),
