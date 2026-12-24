@@ -478,7 +478,7 @@ The trigger **throws** every refusal as an `HttpError`, so app error handlers (m
 | `WF_EXPIRED` | 410 | the token's state is gone: expired, already used, or never existed | — |
 | `WF_FORBIDDEN` | 403 | `allow` / `resumeOnly` / `startOnly` / `block` refuses the flow — on start, or on resume (token not consumed) | `reason: 'not-allowed' \| 'blocked'`; `wfid` on start only (a resume never names the stored flow) |
 | `WF_NOT_FOUND` | 404 | with an access list set, `wfid` resolves to no flow | `wfid` |
-| `WF_UNKNOWN_OUTLET` | 500 | a step paused on an outlet the trigger does not have | `outlet` |
+| `WF_UNKNOWN_OUTLET` | 500 | a step paused on an outlet the trigger does not have, or returned a plain `inputRequired` that names none | `outlet` |
 
 The table is exported as `WF_TRIGGER_ERRORS` (`code → { status, message }`) for building translation catalogs. The English text is in `message`; `error` is the status text, as for every `HttpError`. Clients can switch on `code` and fall back to `message`.
 

@@ -2,9 +2,9 @@ import type { TConsoleBase } from '@prostojs/logger'
 import { current, run, setLocaleResolver, tryGetCurrent, useLocale } from '@wooksjs/event-core'
 import type { EventContext, EventContextOptions, EventKindSeeds } from '@wooksjs/event-core'
 import { Buffer } from 'buffer'
-import http, { IncomingMessage, ServerResponse } from 'http'
+import http, { IncomingMessage, ServerResponse, STATUS_CODES } from 'http'
 import type { Server } from 'http'
-import type { ListenOptions } from 'net'
+import type { ListenOptions, Socket } from 'net'
 import { Duplex } from 'stream'
 import type { TWooksHandler, TWooksOptions, Wooks, WooksUpgradeHandler } from 'wooks'
 import { WooksAdapterBase } from 'wooks'
@@ -515,7 +515,7 @@ export class WooksHttp extends WooksAdapterBase {
         if (this.hasUpgradeRoutes()) {
           // the app names the paths that take WebSockets (and guards them): no other one does
           this.logger.debug(`404 No upgrade route: ${requestLabel(req)}`)
-          socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+          endUpgrade(socket, 404)
           return
         }
         // no UPGRADE route at all: every path takes WebSockets
@@ -533,15 +533,17 @@ export class WooksHttp extends WooksAdapterBase {
 
   /**
    * A refusal (an `HttpError`, or a `WsError` of `@wooksjs/event-ws`) is no failure: as an error in
-   * the log it would let any client fill it.
+   * the log it would let any client fill it. Returns the status that answers the request.
    */
-  private logUpgradeError(ctx: EventContext, error: unknown): void {
+  private logUpgradeError(ctx: EventContext, error: unknown): number {
     const label = requestLabel(ctx.get(httpKind.keys.req))
     if (error instanceof HttpError || (error instanceof Error && error.name === 'WsError')) {
       this.logger.debug(`Upgrade refused: ${label}: ${error.message}`)
-    } else {
-      this.logger.error(`Upgrade handler error: ${label}`, error)
+      const { code } = error as Error & { code: number }
+      return code >= 400 && STATUS_CODES[code] ? code : 403
     }
+    this.logger.error(`Upgrade handler error: ${label}`, error)
+    return 500
   }
 
   protected processUpgradeHandlers(
@@ -549,6 +551,7 @@ export class WooksHttp extends WooksAdapterBase {
     ctx: EventContext,
     socket: Duplex,
   ): void | Promise<unknown> {
+    const written = bytesWritten(socket)
     for (let i = 0; i < handlers.length; i++) {
       const handler = handlers[i]
       const isLastHandler = i === handlers.length - 1
@@ -560,17 +563,16 @@ export class WooksHttp extends WooksAdapterBase {
           typeof (result as Promise<unknown>).then === 'function'
         ) {
           ;(result as Promise<unknown>).catch((error) => {
-            this.logUpgradeError(ctx, error)
-            socket.destroy()
+            endUpgrade(socket, this.logUpgradeError(ctx, error), written)
           })
           return
         }
         // Sync handler succeeded — upgrade is handled by ws.upgrade() side-effect
         return
       } catch (error) {
-        this.logUpgradeError(ctx, error)
+        const status = this.logUpgradeError(ctx, error)
         if (isLastHandler) {
-          socket.destroy()
+          endUpgrade(socket, status, written)
           return
         }
       }
@@ -939,6 +941,24 @@ export interface TFetchPeer {
   remoteAddress?: string
   /** Whether the connection is TLS (default: the Request URL is `https:`). */
   encrypted?: boolean
+}
+
+function bytesWritten(socket: Duplex): number {
+  return (socket as Socket).bytesWritten
+}
+
+/** Answers an upgrade request with a plain HTTP status and closes the connection. */
+function endUpgrade(socket: Duplex, status: number, written = bytesWritten(socket)): void {
+  if (bytesWritten(socket) !== written) {
+    // already a WebSocket: an HTTP answer would be garbage to the client
+    socket.destroy()
+    return
+  }
+  // `end()` alone waits for the client to close its side
+  socket.once('finish', () => socket.destroy())
+  socket.end(
+    `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+  )
 }
 
 // Minimal socket stand-in for programmatic fetch. The peer is unknown unless the caller passes

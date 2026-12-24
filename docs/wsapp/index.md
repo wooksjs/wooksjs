@@ -57,7 +57,7 @@ http.listen(3000, () => {
 })
 ```
 
-With at least one `http.upgrade()` route, only those paths take WebSocket connections: an upgrade to any other path is a `404`. Check a token or a cookie in the route before you call `ws.upgrade()`. An app without any upgrade route accepts connections on every path.
+With at least one `http.upgrade()` route, only those paths take WebSocket connections: an upgrade to any other path is a `404`. Check a token or a cookie in the route before you call `ws.upgrade()`. To refuse the connection, throw an `HttpError`: the client gets its status, for example `401`. (A browser only reports that the connection failed; your code there cannot read the status.) An app without any upgrade route accepts connections on every path.
 
 Messages are routed by **event type** (like an HTTP method) and **path** (like a URL). The handler return value is sent back as a reply when the client used `call()` (RPC).
 

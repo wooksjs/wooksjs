@@ -401,7 +401,7 @@ Every refusal is THROWN as `HttpError` (reaches moost error interceptors and `tr
 | `WF_EXPIRED` | 410 | state expired, already used, or never existed | — |
 | `WF_FORBIDDEN` | 403 | `allow`/`resumeOnly`/`startOnly`/`block` refuses (start, or resume — token NOT consumed) | `reason: 'not-allowed'\|'blocked'`, `wfid` (start only) |
 | `WF_NOT_FOUND` | 404 | `wfid` resolves to no flow, lists set, with `resolveSchemaId` | `wfid` |
-| `WF_UNKNOWN_OUTLET` | 500 | step paused on an unregistered outlet | `outlet` |
+| `WF_UNKNOWN_OUTLET` | 500 | step paused on an unregistered outlet, or returned a plain `inputRequired` without `outlet` | `outlet` |
 
 The text is in `message`; `error` is the status text. Switch on `body.code`, fall back to `body.message`.
 

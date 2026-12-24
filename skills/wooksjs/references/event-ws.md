@@ -160,7 +160,7 @@ Each accepts exactly ONE handler — calling `onConnect`/`onDisconnect` again re
 
 ### `ws.upgrade()`
 
-Complete the WebSocket handshake from inside an HTTP UPGRADE route handler. Reads `req`/`socket`/`head` from the current HTTP context. The HTTP context becomes the parent of the WS connection context. Usage: `http.upgrade('/ws', () => ws.upgrade())`
+Complete the WebSocket handshake from inside an HTTP UPGRADE route handler. Reads `req`/`socket`/`head` from the current HTTP context. The HTTP context becomes the parent of the WS connection context. Usage: `http.upgrade('/ws', () => ws.upgrade())`. Refuse by throwing an `HttpError` before it: the upgrade request is answered with that status and no body (`WsError` with an HTTP status likewise, any other `WsError` code → 403, unexpected errors → 500); a browser cannot read the status, it only sees close code 1006.
 
 ### `ws.handleUpgrade(req, socket, head)`
 

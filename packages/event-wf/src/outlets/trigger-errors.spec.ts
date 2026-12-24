@@ -31,6 +31,8 @@ function makeApp() {
   app.flow('form', ['ask'])
   app.flow('admin', ['ask'])
   app.flow('broken', ['bad-outlet'])
+  app.step('plain-pause', { handler: () => ({ inputRequired: { fields: ['name'] } }) })
+  app.flow('unnamed', ['plain-pause'])
   return app
 }
 
@@ -120,6 +122,12 @@ describe('trigger refusals throw HttpError with a code', () => {
       code: 'WF_UNKNOWN_OUTLET',
       params: { outlet: 'nowhere' },
     })
+  })
+
+  it('a pause that names no outlet says so', async () => {
+    const { error } = await call(makeApp(), config(), { wfid: 'unnamed' })
+    expect(error!.body).toMatchObject({ statusCode: 500, code: 'WF_UNKNOWN_OUTLET' })
+    expect((error!.body as { message: string }).message).toContain('without naming an outlet')
   })
 
   it('the documented table matches what is thrown', () => {

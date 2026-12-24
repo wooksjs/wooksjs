@@ -7,10 +7,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Wooks } from 'wooks'
 
 import { listenLocal } from '../../../test-utils/raw-http'
+import { HttpError } from './errors'
 import { createHttpApp } from './http-adapter'
 
 let app: ReturnType<typeof createHttpApp>
 const uncaught = vi.fn()
+const quiet = { debug() {}, info() {}, log() {}, warn() {}, error() {} }
 afterEach(async () => {
   process.off('uncaughtException', uncaught)
   await app.close()
@@ -82,4 +84,53 @@ it.each([
       )
     })
   expect([await statusOf('/ws'), await statusOf('/other'), await statusOf('/')]).toEqual(expected)
+})
+
+// WHY: a socket closed without an answer is a "502 Bad Gateway" at the proxy in front
+it('a refused upgrade is answered with its status, and the connection is closed', async () => {
+  app = createHttpApp({ logger: quiet as never }, new Wooks())
+  const socketKey = key<Duplex>('test.socket')
+  app.ws({
+    reqKey: key<IncomingMessage>('test.req'),
+    headKey: key<Buffer>('test.head'),
+    socketKey,
+    handleUpgrade: vi.fn(),
+  } as never)
+  const wsError = (code: number) => Object.assign(new Error('no'), { name: 'WsError', code })
+  const fail = (error: Error) => () => {
+    throw error
+  }
+  app.upgrade('/sync', fail(new HttpError(401)))
+  app.upgrade('/async', async () => fail(new HttpError(429))())
+  app.upgrade('/ws-error', fail(wsError(401)))
+  app.upgrade('/close-code', fail(wsError(4001)))
+  app.upgrade('/broken', fail(new Error('secret')))
+  app.upgrade('/late', () => {
+    current().get(socketKey).write('HTTP/1.1 101 upgraded\r\n\r\n')
+    throw new HttpError(401)
+  })
+  const port = await listenLocal(app)
+  // `allowHalfOpen`: this client never closes its side, the server has to
+  const answerOf = (path: string) =>
+    new Promise<string>((resolve) => {
+      let text = ''
+      const client = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true })
+      client.on('data', (data) => (text += String(data)))
+      client.on('end', () => {
+        app.getServer()!.getConnections((_e, open) => {
+          client.destroy()
+          resolve(`${text.split('\r\n')[0]} (${open} open)`)
+        })
+      })
+      client.write(
+        `GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+      )
+    })
+  expect(await answerOf('/sync')).toBe('HTTP/1.1 401 Unauthorized (0 open)')
+  expect(await answerOf('/async')).toBe('HTTP/1.1 429 Too Many Requests (0 open)')
+  expect(await answerOf('/ws-error')).toBe('HTTP/1.1 401 Unauthorized (0 open)')
+  expect(await answerOf('/close-code')).toBe('HTTP/1.1 403 Forbidden (0 open)')
+  expect(await answerOf('/broken')).toBe('HTTP/1.1 500 Internal Server Error (0 open)')
+  expect(await answerOf('/none')).toBe('HTTP/1.1 404 Not Found (0 open)')
+  expect(await answerOf('/late')).toBe('HTTP/1.1 101 upgraded (0 open)')
 })

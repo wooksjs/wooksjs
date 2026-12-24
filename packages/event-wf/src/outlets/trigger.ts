@@ -393,7 +393,10 @@ async function runTrigger(
       if (!outletHandler) {
         throw wfTriggerError({
           code: 'WF_UNKNOWN_OUTLET',
-          message: `Unknown outlet: '${outletReq.outlet}'`,
+          message:
+            outletReq.outlet === undefined
+              ? 'The step asked for input without naming an outlet (use outletHttp() or outlet())'
+              : `Unknown outlet: '${outletReq.outlet}'`,
           params: { outlet: outletReq.outlet },
         })
       }
