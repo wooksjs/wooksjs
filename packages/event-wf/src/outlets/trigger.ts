@@ -2,7 +2,7 @@ import type { TFlowOutput } from '@prostojs/wf'
 import type { WfOutlet, WfOutletResult, WfState, WfStateStrategy } from '@prostojs/wf/outlets'
 import { current } from '@wooksjs/event-core'
 import type { EventContext } from '@wooksjs/event-core'
-import { useCookies, useResponse, useUrlParams } from '@wooksjs/event-http'
+import { useCookies, useRequest, useResponse, useUrlParams } from '@wooksjs/event-http'
 import type { HttpResponse } from '@wooksjs/event-http'
 import { useBody } from '@wooksjs/http-body'
 
@@ -131,10 +131,11 @@ export async function handleWfOutletRequest(
   // Only now, with nothing left that can fail, hand out the token the request made live — or
   // expire the cookie whose token the request spent, so the browser can start over
   const response = useResponse()
+  const cookie = { ...TOKEN_COOKIE, secure: tok.secure ?? useRequest().protocol() === 'https' }
   if (request.cookieToken !== undefined) {
-    response.setCookie(tokenName, request.cookieToken, TOKEN_COOKIE)
+    response.setCookie(tokenName, request.cookieToken, cookie)
   } else if (request.clearCookie && !response.getCookie(tokenName)) {
-    response.setCookie(tokenName, '', { ...TOKEN_COOKIE, maxAge: 0, expires: 0 })
+    response.setCookie(tokenName, '', { ...cookie, maxAge: 0, expires: 0 })
   }
   return value
 }

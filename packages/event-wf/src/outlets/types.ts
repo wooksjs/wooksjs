@@ -10,6 +10,12 @@ export interface WfOutletTokenConfig {
   write?: 'body' | 'cookie'
   /** Parameter name for state token (default: `'wfs'`) */
   name?: string
+  /**
+   * The `Secure` attribute of the token cookie. Default: set for a request that came over HTTPS
+   * (behind a proxy: as the app's `trustProxy` tells). Set `true` when a proxy that the app does
+   * not trust ends HTTPS.
+   */
+  secure?: boolean
 }
 
 export interface WfOutletTriggerConfig {

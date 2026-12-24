@@ -369,7 +369,7 @@ await wf.resume(saved, { input, strategy: { name: next } })
 
 Controls how state tokens are read from requests and written to responses. The trigger consumes on every resume (as a brief mutex) and re-persists under the same handle so the `wfs` stays stable across the workflow (exceptions: trigger invariant 3). For out-of-band outlets (email, SMS, etc.), the token is NOT written to the HTTP response (body or cookie is suppressed) and is always a fresh handle, so the HTTP caller cannot replay it; this is controlled by the outlet's `tokenDelivery` field, not this config.
 
-Fields: `read` — where to look for the token (default `['body', 'query', 'cookie']`); `write` — `'body'` (default) or `'cookie'` (httpOnly, `SameSite=Strict`, `Path=/`); `name` — token param name (default `'wfs'`).
+Fields: `read` — where to look for the token (default `['body', 'query', 'cookie']`); `write` — `'body'` (default) or `'cookie'` (httpOnly, `SameSite=Strict`, `Path=/`, `Secure` over HTTPS); `secure` — sets that attribute explicitly (`true` behind an HTTPS proxy the app's `trustProxy` does not cover); `name` — token param name (default `'wfs'`).
 
 Cookie transport — a token in the request wins over `wfid`, so:
 
