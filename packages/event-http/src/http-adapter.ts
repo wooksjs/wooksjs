@@ -476,12 +476,24 @@ export class WooksHttp extends WooksAdapterBase {
         const handlers = this.wooks.lookupHandlers('UPGRADE', url, ctx)
         if (handlers) {
           return this.processUpgradeHandlers(handlers, ctx, socket)
-        } else {
-          // No matching UPGRADE route — delegate to WS handler directly
-          return wsHandler.handleUpgrade(req, socket, head)
         }
+        if (this.hasUpgradeRoutes()) {
+          // the app names the paths that take WebSockets (and guards them): no other one does
+          this.logger.debug(`404 No upgrade route: ${requestLabel(req)}`)
+          socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+          return
+        }
+        // no UPGRADE route at all: every path takes WebSockets
+        return wsHandler.handleUpgrade(req, socket, head)
       })
     }
+  }
+
+  private hasUpgradeRoutes(): boolean {
+    return this.wooks
+      .getRouter()
+      .getRoutes()
+      .some((route) => (route.method as string) === 'UPGRADE')
   }
 
   protected processUpgradeHandlers(
@@ -532,7 +544,11 @@ export class WooksHttp extends WooksAdapterBase {
     response: HttpResponse,
   ): void | Promise<unknown> {
     const result = this.processHandlers(handlers, ctx, response)
-    if (result !== null && result !== undefined && typeof (result as Promise<unknown>).then === 'function') {
+    if (
+      result !== null &&
+      result !== undefined &&
+      typeof (result as Promise<unknown>).then === 'function'
+    ) {
       ;(result as Promise<unknown>).catch((error) => {
         this.logger.error('Internal error, please report', error)
         this.respondError(error, response, ctx)
@@ -681,7 +697,9 @@ export class WooksHttp extends WooksAdapterBase {
       // writeHead(code, headers) or writeHead(code, reason, headers)
       for (const arg of args) {
         if (typeof arg === 'object' && arg !== null) {
-          if (!rawHeaders) { rawHeaders = {} }
+          if (!rawHeaders) {
+            rawHeaders = {}
+          }
           for (const [k, v] of Object.entries(arg as Record<string, string | string[]>)) {
             rawHeaders[k] = v
           }
@@ -691,24 +709,37 @@ export class WooksHttp extends WooksAdapterBase {
     }) as typeof fakeRes.writeHead
     fakeRes.write = ((chunk: unknown, _encoding?: unknown, cb?: unknown): boolean => {
       if (chunk !== null && chunk !== undefined) {
-        if (!rawChunks) { rawChunks = [] }
-        rawChunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk as Buffer)
+        if (!rawChunks) {
+          rawChunks = []
+        }
+        rawChunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
       }
-      if (typeof cb === 'function') { (cb as () => void)() }
+      if (typeof cb === 'function') {
+        ;(cb as () => void)()
+      }
       return true
     }) as typeof fakeRes.write
     fakeRes.end = ((chunk?: unknown, _encoding?: unknown, cb?: unknown): ServerResponse => {
       if (chunk !== null && chunk !== undefined && typeof chunk !== 'function') {
-        if (!rawChunks) { rawChunks = [] }
-        rawChunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk as Buffer)
+        if (!rawChunks) {
+          rawChunks = []
+        }
+        rawChunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
       }
-      if (typeof chunk === 'function') { (chunk as () => void)() }
-      else if (typeof cb === 'function') { (cb as () => void)() }
+      if (typeof chunk === 'function') {
+        ;(chunk as () => void)()
+      } else if (typeof cb === 'function') {
+        ;(cb as () => void)()
+      }
       return fakeRes
     }) as typeof fakeRes.end
 
     const response = new this.ResponseClass(
-      fakeRes, fakeReq, this.logger, this.defaultHeaders, true,
+      fakeRes,
+      fakeReq,
+      this.logger,
+      this.defaultHeaders,
+      true,
     )
 
     // Pre-read the body as sent: `rawBody()` applies the limits and decodes it. The synthetic
@@ -724,80 +755,81 @@ export class WooksHttp extends WooksAdapterBase {
 
     const requestLimits = this.opts?.requestLimits
 
-    return this.createContext(
-      { req: fakeReq, response, requestLimits },
-      async (ctx) => {
-        if (callerForwarded) {
-          // An in-process request made on behalf of the caller's client (SSR self-fetch):
-          // it gets the caller's resolved client, not the in-memory socket's.
-          ctx.setOwn(forwardedSlot, callerForwarded)
-        }
-        if (callerCtx) {
-          // ...and the caller's locale, when it has one (else this app's own policy)
-          const own = this.resolveLocale
-          setLocaleResolver(ctx, () => run(callerCtx, () => useLocale(callerCtx).get()) ?? own?.())
-        }
-        ctx.set(receivedBodyKey, received)
+    return this.createContext({ req: fakeReq, response, requestLimits }, async (ctx) => {
+      if (callerForwarded) {
+        // An in-process request made on behalf of the caller's client (SSR self-fetch):
+        // it gets the caller's resolved client, not the in-memory socket's.
+        ctx.setOwn(forwardedSlot, callerForwarded)
+      }
+      if (callerCtx) {
+        // ...and the caller's locale, when it has one (else this app's own policy)
+        const own = this.resolveLocale
+        setLocaleResolver(ctx, () => run(callerCtx, () => useLocale(callerCtx).get()) ?? own?.())
+      }
+      ctx.set(receivedBodyKey, received)
 
-        let webResponse: Response
+      let webResponse: Response
+      try {
         try {
-          try {
-            // Seeds routeParams into ctx and fires the routed hook
-            const handlers = this.wooks.applyRoute(method, match, ctx)
-            const result = this.processHandlers(handlers, ctx, response)
-            // Wait for async handlers to complete
-            if (result !== null && result !== undefined && typeof (result as Promise<unknown>).then === 'function') {
-              await result.catch((error: unknown) => {
-                this.respondError(error, response, ctx)
-              })
-            }
-          } finally {
-            // Emit 'end' then 'close' on the fake request and close the fake response,
-            // matching real Node.js HTTP — listeners tied to request completion still fire
-            // (the response's completion is reported through `onClose`).
-            if (!fakeReq.readableEnded) {
-              fakeReq.emit('end')
-            }
-            fakeReq.emit('close')
-            fakeReq.destroy()
-            fakeRes.destroy()
-          }
-          // If handler used getRawRes() and wrote directly, build from captured data.
-          // Otherwise use the normal HttpResponse capture path.
-          if (rawChunks || rawStatusCode > 0) {
-            const body = rawChunks ? Buffer.concat(rawChunks) : null
-            webResponse = new Response(body && body.length > 0 ? body : null, {
-              status: rawStatusCode || 200,
-              headers: rawHeaders ? recordToWebHeaders(rawHeaders) : undefined,
+          // Seeds routeParams into ctx and fires the routed hook
+          const handlers = this.wooks.applyRoute(method, match, ctx)
+          const result = this.processHandlers(handlers, ctx, response)
+          // Wait for async handlers to complete
+          if (
+            result !== null &&
+            result !== undefined &&
+            typeof (result as Promise<unknown>).then === 'function'
+          ) {
+            await result.catch((error: unknown) => {
+              this.respondError(error, response, ctx)
             })
-          } else {
-            webResponse = response.toWebResponse()
           }
-        } catch (error) {
-          failInProcessClose(response, error)
-          throw error
+        } finally {
+          // Emit 'end' then 'close' on the fake request and close the fake response,
+          // matching real Node.js HTTP — listeners tied to request completion still fire
+          // (the response's completion is reported through `onClose`).
+          if (!fakeReq.readableEnded) {
+            fakeReq.emit('end')
+          }
+          fakeReq.emit('close')
+          fakeReq.destroy()
+          fakeRes.destroy()
         }
-        // no connection: `onClose` fires now, or once the caller has read a streamed body
-        webResponse = settleInProcessClose(response, webResponse)
+        // If handler used getRawRes() and wrote directly, build from captured data.
+        // Otherwise use the normal HttpResponse capture path.
+        if (rawChunks || rawStatusCode > 0) {
+          const body = rawChunks ? Buffer.concat(rawChunks) : null
+          webResponse = new Response(body && body.length > 0 ? body : null, {
+            status: rawStatusCode || 200,
+            headers: rawHeaders ? recordToWebHeaders(rawHeaders) : undefined,
+          })
+        } else {
+          webResponse = response.toWebResponse()
+        }
+      } catch (error) {
+        failInProcessClose(response, error)
+        throw error
+      }
+      // no connection: `onClose` fires now, or once the caller has read a streamed body
+      webResponse = settleInProcessClose(response, webResponse)
 
-        // Auto-propagate set-cookie headers to the parent response
-        // so session cookies set by inner API calls reach the browser
-        if (callerReq) {
-          try {
-            const parentResponse = callerCtx?.get(httpKind.keys.response)
-            if (parentResponse) {
-              for (const cookie of webResponse.headers.getSetCookie()) {
-                parentResponse.setCookieRaw(cookie)
-              }
+      // Auto-propagate set-cookie headers to the parent response
+      // so session cookies set by inner API calls reach the browser
+      if (callerReq) {
+        try {
+          const parentResponse = callerCtx?.get(httpKind.keys.response)
+          if (parentResponse) {
+            for (const cookie of webResponse.headers.getSetCookie()) {
+              parentResponse.setCookieRaw(cookie)
             }
-          } catch {
-            // Parent context has no response slot (e.g. workflow/CLI context)
           }
+        } catch {
+          // Parent context has no response slot (e.g. workflow/CLI context)
         }
+      }
 
-        return webResponse
-      },
-    )
+      return webResponse
+    })
   }
 
   /**
@@ -810,7 +842,11 @@ export class WooksHttp extends WooksAdapterBase {
    * @returns A Web Standard Response.
    */
   request(input: string | URL | Request, init?: RequestInit): Promise<Response | null> {
-    if (typeof input === 'string' && !input.startsWith('http://') && !input.startsWith('https://')) {
+    if (
+      typeof input === 'string' &&
+      !input.startsWith('http://') &&
+      !input.startsWith('https://')
+    ) {
       input = `http://localhost${input.startsWith('/') ? '' : '/'}${input}`
     }
     const req = input instanceof Request ? input : new Request(input, init)
@@ -842,7 +878,11 @@ export class WooksHttp extends WooksAdapterBase {
     fn: () => T,
   ): Promise<{ result: Awaited<T>; response: HttpResponse }> {
     const response = new this.ResponseClass(
-      res, req, this.eventContextOptions.logger, this.defaultHeaders, true,
+      res,
+      req,
+      this.eventContextOptions.logger,
+      this.defaultHeaders,
+      true,
     )
     const result = await this.createContext(
       { req, response, requestLimits: this.opts?.requestLimits },
@@ -910,9 +950,7 @@ function createFakeIncomingMessage(
   // Start with forwarded headers from calling context (if any)
   const headers: Record<string, string> = {}
   if (forwardFrom && forwardHeaders !== false) {
-    const headerList = Array.isArray(forwardHeaders)
-      ? forwardHeaders
-      : DEFAULT_FORWARD_HEADERS
+    const headerList = Array.isArray(forwardHeaders) ? forwardHeaders : DEFAULT_FORWARD_HEADERS
     for (const h of headerList) {
       const val = forwardFrom.headers[h]
       if (typeof val === 'string' && val) {

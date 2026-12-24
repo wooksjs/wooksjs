@@ -164,7 +164,7 @@ Complete the WebSocket handshake from inside an HTTP UPGRADE route handler. Read
 
 ### `ws.handleUpgrade(req, socket, head)`
 
-Fallback for when no UPGRADE route matches. Called by the HTTP adapter automatically. Signature: `handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void`
+Called by the HTTP adapter when the app has NO UPGRADE route at all: then every path is accepted. With at least one `http.upgrade()` route, an upgrade to any other path is a `404`. Signature: `handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void`
 
 ### `ws.listen(port, hostname?)` / `ws.close()` / `ws.getServer()`
 

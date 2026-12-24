@@ -155,7 +155,7 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
   }
 
   /**
-   * Fallback: called by the HTTP adapter when no UPGRADE route matches.
+   * Called by the HTTP adapter when the app has no UPGRADE route at all: every path is accepted.
    * Also used internally for standalone mode.
    */
   handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
