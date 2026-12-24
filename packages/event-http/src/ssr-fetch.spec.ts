@@ -63,9 +63,7 @@ describe('HttpResponse capture mode', () => {
     const webRes = response.toWebResponse()
     expect(webRes.status).toBe(200)
     expect(webRes.headers.get('content-type')).toBe('text/plain')
-    expect(webRes.headers.get('content-length')).toBe(
-      Buffer.byteLength('Hello World!').toString(),
-    )
+    expect(webRes.headers.get('content-length')).toBe(Buffer.byteLength('Hello World!').toString())
     expect(await webRes.text()).toBe('Hello World!')
   })
 
@@ -230,11 +228,13 @@ describe('WooksHttp.fetch() / request()', () => {
       return JSON.parse(body.toString())
     })
 
-    const res = ok(await app.request('/echo', {
-      method: 'POST',
-      body: JSON.stringify({ name: 'Alice' }),
-      headers: { 'content-type': 'application/json' },
-    }))
+    const res = ok(
+      await app.request('/echo', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Alice' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
     expect(await res.json()).toEqual({ name: 'Alice' })
   })
 
@@ -260,7 +260,7 @@ describe('WooksHttp.fetch() / request()', () => {
     const res = ok(await app.request('/headers'))
     expect(res.headers.get('x-custom')).toBe('value')
     const setCookies = res.headers.getSetCookie()
-    expect(setCookies.some(c => c.includes('session=abc'))).toBe(true)
+    expect(setCookies.some((c) => c.includes('session=abc'))).toBe(true)
   })
 
   it('returns null for unmatched routes (no onNotFound)', async () => {
@@ -280,9 +280,7 @@ describe('WooksHttp.fetch() / request()', () => {
     app.get('/len', () => 'test')
 
     const res = ok(await app.request('/len'))
-    expect(res.headers.get('content-length')).toBe(
-      Buffer.byteLength('test').toString(),
-    )
+    expect(res.headers.get('content-length')).toBe(Buffer.byteLength('test').toString())
   })
 
   it('request() normalizes relative paths without leading slash', async () => {
@@ -313,7 +311,7 @@ describe('WooksHttp.fetch() / request()', () => {
   it('async handlers complete before response', async () => {
     const app = createApp()
     app.get('/async', async () => {
-      await new Promise(resolve => setTimeout(resolve, 10))
+      await new Promise((resolve) => setTimeout(resolve, 10))
       return 'async result'
     })
 
@@ -389,9 +387,11 @@ describe('SSR header forwarding', () => {
       return { auth: authorization }
     })
 
-    const res = ok(await app.request('/page', {
-      headers: { authorization: 'Bearer tok123' },
-    }))
+    const res = ok(
+      await app.request('/page', {
+        headers: { authorization: 'Bearer tok123' },
+      }),
+    )
     expect(await res.json()).toEqual({ auth: 'Bearer tok123' })
   })
 
@@ -406,18 +406,22 @@ describe('SSR header forwarding', () => {
       return { session: getCookie('session') }
     })
 
-    const res = ok(await app.request('/page', {
-      headers: { cookie: 'session=xyz789' },
-    }))
+    const res = ok(
+      await app.request('/page', {
+        headers: { cookie: 'session=xyz789' },
+      }),
+    )
     expect(await res.json()).toEqual({ session: 'xyz789' })
   })
 
   it('programmatic headers override forwarded headers', async () => {
     const app = createApp()
     app.get('/page', async () => {
-      const res = ok(await app.request('/api/auth', {
-        headers: { authorization: 'Bearer override' },
-      }))
+      const res = ok(
+        await app.request('/api/auth', {
+          headers: { authorization: 'Bearer override' },
+        }),
+      )
       return res.json()
     })
     app.get('/api/auth', () => {
@@ -425,9 +429,11 @@ describe('SSR header forwarding', () => {
       return { auth: authorization }
     })
 
-    const res = ok(await app.request('/page', {
-      headers: { authorization: 'Bearer original' },
-    }))
+    const res = ok(
+      await app.request('/page', {
+        headers: { authorization: 'Bearer original' },
+      }),
+    )
     expect(await res.json()).toEqual({ auth: 'Bearer override' })
   })
 
@@ -442,9 +448,11 @@ describe('SSR header forwarding', () => {
       return { auth: authorization || null }
     })
 
-    const res = ok(await app.request('/page', {
-      headers: { authorization: 'Bearer secret' },
-    }))
+    const res = ok(
+      await app.request('/page', {
+        headers: { authorization: 'Bearer secret' },
+      }),
+    )
     expect(await res.json()).toEqual({ auth: null })
   })
 
@@ -462,12 +470,14 @@ describe('SSR header forwarding', () => {
       }
     })
 
-    const res = ok(await app.request('/page', {
-      headers: {
-        'x-custom-auth': 'custom-token',
-        authorization: 'Bearer should-not-forward',
-      },
-    }))
+    const res = ok(
+      await app.request('/page', {
+        headers: {
+          'x-custom-auth': 'custom-token',
+          authorization: 'Bearer should-not-forward',
+        },
+      }),
+    )
     const json = await res.json()
     expect(json.customAuth).toBe('custom-token')
     expect(json.authorization).toBe(null)
@@ -524,8 +534,8 @@ describe('SSR header forwarding', () => {
     const res = await app.request('/page')
     const setCookies = res.headers.getSetCookie()
     expect(setCookies.length).toBe(2)
-    expect(setCookies.some(c => c.includes('session=tok'))).toBe(true)
-    expect(setCookies.some(c => c.includes('theme=dark'))).toBe(true)
+    expect(setCookies.some((c) => c.includes('session=tok'))).toBe(true)
+    expect(setCookies.some((c) => c.includes('theme=dark'))).toBe(true)
   })
 
   it('inner cookies do not clobber outer cookies set before inner fetch', async () => {
@@ -543,8 +553,8 @@ describe('SSR header forwarding', () => {
     const res = await app.request('/page')
     const setCookies = res.headers.getSetCookie()
     expect(setCookies.length).toBe(2)
-    expect(setCookies.some(c => c.includes('outer=outer-val'))).toBe(true)
-    expect(setCookies.some(c => c.includes('inner=inner-val'))).toBe(true)
+    expect(setCookies.some((c) => c.includes('outer=outer-val'))).toBe(true)
+    expect(setCookies.some((c) => c.includes('inner=inner-val'))).toBe(true)
   })
 
   it('cookie propagation does not happen when called standalone', async () => {
@@ -558,7 +568,7 @@ describe('SSR header forwarding', () => {
     const res = await app.request('/api/set-cookie')
     expect(res.status).toBe(200)
     const setCookies = res.headers.getSetCookie()
-    expect(setCookies.some(c => c.includes('standalone=val'))).toBe(true)
+    expect(setCookies.some((c) => c.includes('standalone=val'))).toBe(true)
   })
 
   it('forwards multiple default headers simultaneously', async () => {
@@ -753,9 +763,11 @@ describe('DEFAULT_FORWARD_HEADERS', () => {
       }
     })
 
-    const res = ok(await app.request('/page', {
-      headers: { authorization: 'Bearer tok', 'x-extra': 'extra-val' },
-    }))
+    const res = ok(
+      await app.request('/page', {
+        headers: { authorization: 'Bearer tok', 'x-extra': 'extra-val' },
+      }),
+    )
     expect(await res.json()).toEqual({ auth: 'Bearer tok', extra: 'extra-val' })
   })
 })

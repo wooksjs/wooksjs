@@ -335,7 +335,11 @@ export class WooksHttp extends WooksAdapterBase {
   public close(server?: Server) {
     const srv = server || this.server
     return new Promise((resolve, reject) => {
-      srv?.close((err) => {
+      if (!srv) {
+        resolve(srv) // never listened: nothing to stop
+        return
+      }
+      srv.close((err) => {
         if (err) {
           reject(err)
           return

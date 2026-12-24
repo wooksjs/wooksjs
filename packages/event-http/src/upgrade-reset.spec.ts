@@ -134,3 +134,8 @@ it('a refused upgrade is answered with its status, and the connection is closed'
   expect(await answerOf('/none')).toBe('HTTP/1.1 404 Not Found (0 open)')
   expect(await answerOf('/late')).toBe('HTTP/1.1 101 upgraded (0 open)')
 })
+
+it('close() of an app that never listened resolves', async () => {
+  app = createHttpApp({ logger: quiet as never }, new Wooks())
+  await app.close()
+})
