@@ -34,6 +34,15 @@ export interface TWooksCliEntry<T> extends Omit<TCliEntry<TWooksHandler<T>>, 'cu
   handler: TWooksHandler<T>
 }
 
+/** The segments of a command path that take arguments, as they are written: `/show/:id?` → `/:id?`. */
+function argSegments(path: string): string {
+  return path
+    .split('/')
+    .filter((segment) => /(?:^|[^\\])[:*]/u.test(segment))
+    .map((segment) => `/${segment}`)
+    .join('')
+}
+
 /** Wooks adapter for building CLI applications with command routing and help generation. */
 export class WooksCli extends WooksAdapterBase {
   protected logger: TConsoleBase
@@ -105,12 +114,9 @@ export class WooksCli extends WooksAdapterBase {
       options.onRegister(targetPath, 0, routed)
     }
     // register direct aliases
+    const args = argSegments(targetPath)
     for (const alias of options.aliases || []) {
-      const vars = routed
-        .getArgs()
-        .map((k) => `:${k}`)
-        .join('/')
-      const targetPath = makePath(alias) + (vars ? `/${vars}` : '')
+      const targetPath = makePath(alias) + args
       this.on<ResType, ParamsType>('CLI', targetPath, handler)
       if (options.onRegister) {
         options.onRegister(targetPath, 1, routed)
@@ -119,22 +125,22 @@ export class WooksCli extends WooksAdapterBase {
 
     // register helpCli entry
     const command = routed.getStaticPart().replace(/\//gu, ' ').trim()
-    const args: TWooksCliEntry<ResType>['args'] = {
+    const argsHelp: TWooksCliEntry<ResType>['args'] = {
       ...options.args,
     }
     for (const arg of routed.getArgs()) {
-      if (!args[arg]) {
-        args[arg] = ''
+      if (!argsHelp[arg]) {
+        argsHelp[arg] = ''
       }
     }
     this.cliHelp.addEntry({
       command,
       aliases: options.aliases?.map((alias) => alias.replace(/\\:/gu, ':')), // unescape ":" character
-      args,
+      args: argsHelp,
       description: options.description,
       examples: options.examples,
       options: options.options,
-      custom: { handler: options.handler, cb: options.onRegister },
+      custom: { handler: options.handler, cb: options.onRegister, args },
     })
     return routed
   }
@@ -147,12 +153,7 @@ export class WooksCli extends WooksAdapterBase {
       const aliases = this.cliHelp.getComputedAliases()
       for (const [alias, entry] of Object.entries(aliases)) {
         if (entry.custom) {
-          const vars = Object.keys(entry.args || {})
-            .map((k) => `:${k}`)
-            .join('/')
-          const path = `/${alias.replace(/\s+/gu, '/').replace(/:/gu, '\\:')}${
-            vars ? `/${vars}` : ''
-          }`
+          const path = `/${alias.replace(/\s+/gu, '/').replace(/:/gu, '\\:')}${entry.custom.args ?? ''}`
           this.on('CLI', path, entry.custom.handler)
           if (entry.custom.cb) {
             entry.custom.cb(path, 3)
@@ -240,7 +241,7 @@ export class WooksCli extends WooksAdapterBase {
     if (this.opts?.onError) {
       this.opts.onError(e)
     } else {
-      this.error(e.message)
+      this.error(e instanceof Error ? e.message : String(e))
       process.exit(1)
     }
   }
