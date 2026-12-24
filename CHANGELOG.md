@@ -1,3 +1,9 @@
+## [0.8.20](https://github.com/wooksjs/wooksjs/compare/v0.8.19...v0.8.20) (2026-12-24)
+
+
+### Bug Fixes
+
+* **event-wf:** a retriable error keeps its token; an outlet's status, headers and cookies are sent ([ac5fadb](https://github.com/wooksjs/wooksjs/commit/ac5fadb1d1c4dc690bd0e351661d1257ed9d78d8))
 ## [0.8.19](https://github.com/wooksjs/wooksjs/compare/v0.8.18...v0.8.19) (2026-12-24)
 
 
