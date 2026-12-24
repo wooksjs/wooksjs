@@ -1,3 +1,13 @@
+## [0.8.17](https://github.com/wooksjs/wooksjs/compare/v0.8.16...v0.8.17) (2026-12-24)
+
+
+### Bug Fixes
+
+* **event-wf:** a cookie token of another workflow, or of one refused here, counts as absent ([f91548d](https://github.com/wooksjs/wooksjs/commit/f91548df5272effb7d58a56382de9d3005d5dc6a))
+* **event-wf:** a cookie token resumes only the wfid its run was started with ([3973abb](https://github.com/wooksjs/wooksjs/commit/3973abb7e8a267df688e4660abd670ce754788de))
+* **event-wf:** a requested wfid above 256 characters is not stored; cookie tokens and open tabs ([d8727a9](https://github.com/wooksjs/wooksjs/commit/d8727a9dd1c1050969539760269d8f4c610ed6c6))
+* **event-wf:** a token delivered out of band keeps the lifetime it was sent with ([bf7c0aa](https://github.com/wooksjs/wooksjs/commit/bf7c0aa0cc4fc2be14914679c0398c8e6196628a))
+* **event-wf:** a token in a source the trigger does not read never counts as sent by the client ([95e7a67](https://github.com/wooksjs/wooksjs/commit/95e7a6706b92c851284e35c07c1760464c79f8b5))
 ## [0.8.16](https://github.com/wooksjs/wooksjs/compare/v0.8.15...v0.8.16) (2026-12-22)
 
 
