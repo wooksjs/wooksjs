@@ -716,13 +716,13 @@ handle({
 - It is not called on a start, after an access-list refusal, or for a token whose state is gone (410 `WF_EXPIRED`, as without the hook).
 - Setting it makes every resume read the state with `strategy.retrieve()` first, as the access lists do (see [Resume Semantics](#resume-semantics)).
 
-**`beforePersist(state, pause)`** runs right before a paused state is persisted, inside `around`. `state.meta` is already set. Throw to abort: nothing is persisted and the outlet is not called. Use it to validate what is about to be stored, for example a size limit on the context.
+**`beforePersist(state, pause)`** runs right before a paused state is persisted, inside `around`. `state.meta` is already set. Throw to abort: nothing is persisted and the outlet is not called. Use it to validate what is about to be stored, for example a size limit on the context. Only read `pause.payload`: it may be one object shared by all requests, such as a cached form schema.
 
 **`renderEnvelope(envelope, info)`** maps every body the trigger answers with, per request:
 - on pause, the outlet's envelope, before the `wfs` token is added (`info.phase === 'paused'`, plus `outlet`, `schemaId`, `context`);
 - on finish, the `useWfFinished()` value, `onFinished()`'s result, or `{ finished: true }` (`info.phase === 'finished'`).
 
-It is the hook for translating workflow forms and messages: read the locale with [`useLocale()`](../webapp/locale.md) and resolve texts there. It may be async. It is not applied to redirects or errors; refusals go through the HTTP app's [`transformErrorBody`](../webapp/composables/response.md#transforming-every-error-body). Persist codes, not translated text, in the workflow context, so a flow resumed in another language renders in that language.
+It is the hook for translating workflow forms and messages: read the locale with [`useLocale()`](../webapp/locale.md) and resolve texts there. Return a changed copy and never change the envelope in place: what is inside may be one object shared by all requests, such as a cached form schema, and a change would reach every client. It may be async. It is not applied to redirects or errors; refusals go through the HTTP app's [`transformErrorBody`](../webapp/composables/response.md#transforming-every-error-body). Persist codes, not translated text, in the workflow context, so a flow resumed in another language renders in that language.
 
 ## Minting a token without a request
 

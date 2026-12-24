@@ -177,6 +177,7 @@ export interface WfOutletTriggerConfig {
    * Called with a paused state (its `meta` included) and the pause request right before the
    * state is persisted, inside `around`. Throw to abort: nothing is persisted and the outlet is
    * not called (e.g. reject a context that grew too large). Not called when the flow finishes.
+   * Read `pause.payload` only: it may be one object shared by all requests (a cached form schema).
    */
   beforePersist?: (state: WfState, pause: WfPauseRequest) => void | Promise<void>
   /**
@@ -184,7 +185,8 @@ export interface WfOutletTriggerConfig {
    * token is added) and the finished value (`useWfFinished()` data, `onFinished()`'s result or
    * `{ finished: true }`) — per request. The hook for translating workflow forms and messages:
    * read the locale with `useLocale()`. Not applied to redirects or errors (those go through the
-   * HTTP app's `transformErrorBody`).
+   * HTTP app's `transformErrorBody`). Return a changed copy, never change the envelope in place:
+   * what is inside may be one object shared by all requests (a cached form schema).
    */
   renderEnvelope?: (envelope: unknown, info: WfEnvelopeInfo) => unknown | Promise<unknown>
 }
