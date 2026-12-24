@@ -22,9 +22,9 @@ const output = await wf.start('my-flow', initialCtx, {
 })
 ```
 
-The child context seeds its own WF slots locally. Slot lookups not found in the child automatically
-traverse the parent chain. Both WF composables and parent composables (e.g. HTTP) work
-transparently inside step handlers.
+Then HTTP composables work in the steps; without it they throw `Key "http.req" is not set`. A step can also set status
+and headers of the answer with `useResponse()`. After a pause it is another request, perhaps of another person: what a step
+needs from the first one belongs in the context. An outlet trigger passes the request on by itself.
 
 | # | Run isolation |
 |---|---|
@@ -37,34 +37,32 @@ transparently inside step handlers.
 
 ```ts
 import { current } from '@wooksjs/event-core'
-import { createHttpApp, useRequest } from '@wooksjs/event-http'
-import { createWfApp, useWfState } from '@wooksjs/event-wf'
+import { createHttpApp, HttpError, useAuthorization } from '@wooksjs/event-http'
+import { createWfApp } from '@wooksjs/event-wf'
 
-const wf = createWfApp<{ userId: string; role: string }>()
+const wf = createWfApp<{ userId: string; result?: string }>()
 
 wf.step('check-permissions', {
-  handler: () => {
-    const { ctx } = useWfState()
-    const { headers } = useRequest()
-    const user = decodeToken(headers.authorization)
-    ctx<{ userId: string; role: string }>().userId = user.id
-    ctx<{ userId: string; role: string }>().role = user.role
+  handler: async (run) => {
+    const { is, credentials } = useAuthorization()
+    const user = is('bearer') ? await verifyToken(credentials()!) : undefined
+    if (!user) throw new HttpError(401, 'Log in first') // rejects start(): the answer is a 401
+    run.userId = user.id
   },
 })
+wf.step('do-work', { handler: (run) => { run.result = `done for ${run.userId}` } })
 
 wf.flow('secure-action', ['check-permissions', 'do-work'])
 
 const http = createHttpApp()
 
 http.post('/actions/run', async () => {
-  const output = await wf.start(
-    'secure-action',
-    { userId: '', role: '' },
-    { eventContext: current() },
-  )
-  return output.state.context
+  const { state } = await wf.start('secure-action', { userId: '' }, { eventContext: current() })
+  return { result: state.context.result }
 })
 ```
+
+In a route of your own: choose the flow in code (never a name from the request), build the first context from single checked fields (a body passed on as a whole can set `paid: true`), answer with single fields, not the context. For runs that pause use the [outlet trigger](wf-outlets.md).
 
 ### When to inherit vs isolate
 
@@ -82,12 +80,10 @@ Observe step execution without modifying behavior.
 ### Global spy (all workflows)
 
 ```ts
-const spy = (event, data) => {
-  console.log(`[${event}]`, data)
-}
-
-const detach = app.attachSpy(spy) // returns a detach function
-detach()                          // or: app.detachSpy(spy)
+const detach = app.attachSpy((event, output, run, ms) => {
+  if (event === 'step') console.log(`${run.stepId} took ${ms} ms`)
+})
+detach() // or: app.detachSpy(fn)
 ```
 
 ### Per-execution spy
@@ -106,12 +102,12 @@ const output = await app.start('my-flow', { result: 0 }, {
 
 `spy(event, eventOutput, flowOutput, ms)` — `event` is one of:
 
-- `'step'` — a step executed; `eventOutput` is the step id, `ms` is duration.
-- `'error'` — a non-retriable error; `eventOutput` is the message.
+- `'step'` — a step returned (also to ask for input); `eventOutput` is the step id, `ms` is duration. A step that throws gives no `step` event.
+- `'error'` — a non-retriable error; `eventOutput` is the message. Comes once per level: a step in a group reports it twice.
 - A condition event — `'eval-condition-fn' | 'eval-while-cond' | 'eval-break-fn' | 'eval-continue-fn'`; `eventOutput` is `{ fn, result }`.
-- `'<phase>-start'` / `'<phase>-interrupt'` / `'<phase>-end'` where phase is `workflow | resume | subflow`.
+- `'<phase>-start'` / `'<phase>-interrupt'` / `'<phase>-end'` where phase is `workflow | resume | subflow`. A resumed run has only `resume-*`; a thrown `StepRetriableError` gives only the `-interrupt`, with `flowOutput.error`. An unknown flow id gives no event.
 
-`flowOutput` carries the current flow state. Spy exceptions are caught and logged, never break the run.
+`flowOutput` carries the current flow state. `flowOutput.state.context` is the live context: do not change it or log personal data. Spy exceptions are caught and logged, never break the run; an async spy is not awaited and must catch its own errors.
 
 Use spies for logging and metrics instead of adding instrumentation inside every step.
 
@@ -145,9 +141,11 @@ Step-handler errors (other than `StepRetriableError`) propagate from `app.start(
 try {
   const output = await app.start('my-flow', { result: 0 })
 } catch (error) {
-  console.error('Workflow failed:', error.message)
+  console.error('Workflow failed:', (error as Error).message)
 }
 ```
+
+The run is over. After a failed `resume()`, the stored text of the last pause can be resumed again.
 
 ### StepRetriableError
 
@@ -160,7 +158,7 @@ app.step('fetch-data', {
   handler: async (ctx) => {
     try {
       ctx.data = await fetchFromApi()
-    } catch (e) {
+    } catch {
       throw new StepRetriableError(new Error('API temporarily unavailable'))
     }
   },
@@ -168,21 +166,24 @@ app.step('fetch-data', {
 
 const output = await app.start('my-flow', {})
 if (!output.finished && output.error) {
-  await sleep(5000)
-  await app.resume(output.state, { input: retryInput })
+  // store output.state; a timer or a job resumes it. Wooks never retries by itself
+  const next = await app.resume(output.state)
 }
 ```
 
-Constructor: `originalError: Error` first, then optional `errorList`, `inputRequired`, `expires`.
+Constructor: `originalError: Error`, then optional `errorList` (details for the caller), `inputRequired`, `expires` (when the run is thrown away, not when to retry).
 
-- `output.retry(input?)` on the failed output is rewrapped by the adapter (same as `resume` on paused outputs) — it re-enters with a fresh WF event context, so composables work. Like `resume()`, it does not carry `strategy`/`eventContext` run options forward; re-pass them via `app.resume(output.state, opts)` when needed.
-- String handlers signal retriable failure by RETURNING the error as a value: `return new StepRetriableError(new Error(...))` — the class is available in their scope (see [event-wf.md](event-wf.md#string-handlers)). Function handlers may throw it or return it.
+- Context changes made before the throw stay: write the context after the call that can fail. No limit of tries: count them yourself.
+- Under an outlet trigger leave `inputRequired` out or pass `outletHttp(form)`; any other value is a 500. For a wrong input show the form again instead ([wf-outlets.md](wf-outlets.md#outlet-signal-helpers)).
+
+- `output.retry(input?)` on the failed output keeps `spy`/`cleanup`, not `strategy`/`eventContext`; re-pass them via `app.resume(output.state, opts)` when needed.
+- Function handlers may throw it or return it; string handlers return it as the value of their expression (see [event-wf.md](event-wf.md#string-handlers)).
 
 ---
 
 ## Testing
 
-> **Reset the shared router when building apps per-test.** The router is a process-global singleton unless you pass an explicit `Wooks`. Two tests that each `createWfApp()` _inside the test body_ and reuse a step id will silently run the **first** test's handler (first-win) — a green suite hiding a mismatch. Add `beforeEach(() => clearGlobalWooks())` (from `wooks`) so each test gets a fresh router and ids need not be globally unique. (Or set `strictStepIds: true` to make the collision throw.) Not needed when a single module-level app owns all ids, as below. See [event-wf.md](event-wf.md#rules--gotchas).
+> **Give each app its own router.** Apps created without a second argument share one, and the first step with an id wins: a second test that registers the same step id silently runs the **first** test's handler — a green suite hiding a mismatch. Use `createWfApp({}, new Wooks())` (from `wooks`), or `beforeEach(() => clearGlobalWooks())` when you cannot change how the app is created. See [event-wf.md](event-wf.md#rules--gotchas).
 
 Test workflows by calling `app.start()` directly with explicit contexts:
 
@@ -215,45 +216,33 @@ app.flow('resume-flow', [{ id: 'needs-input' }])
 const output = await app.start('resume-flow', { count: 0 })
 expect(output.finished).toBe(false)
 
-const final = await app.resume(output.state, { input: 42 })
+const saved = JSON.parse(JSON.stringify(output.state)) // as your store would keep it: shows lost Dates and Maps
+const final = await app.resume(saved, { input: 42 })
 expect(final.state.context.count).toBe(42)
 expect(final.finished).toBe(true)
 ```
 
 ### Testing outlets
 
-Use `prepareTestHttpContext` from `@wooksjs/event-http` to simulate HTTP requests:
+Send requests through the HTTP app without a port (`http.listen()` stays in another file):
 
 ```ts
-import { prepareTestHttpContext } from '@wooksjs/event-http'
-import {
-  createHttpOutlet, createOutletHandler, HandleStateStrategy, WfStateStoreMemory,
-} from '@wooksjs/event-wf'
+async function post(body: object) {
+  const res = await http.request('/checkout', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return { status: res!.status, body: (await res!.json()) as { wfs?: string; finished?: boolean } }
+}
 
-const store = new WfStateStoreMemory()
-const strategy = new HandleStateStrategy({ store })
-const config = { state: strategy, outlets: [createHttpOutlet()] }
-const handle = createOutletHandler(wfApp) // wfApp = createWfApp(...) with steps/flows registered
-
-// Start
-const runCtx1 = prepareTestHttpContext({
-  url: '/wf',
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  rawBody: JSON.stringify({ wfid: 'my-flow' }),
-})
-const result = await runCtx1(() => handle(config))
-
-// Resume with token
-const runCtx2 = prepareTestHttpContext({
-  url: '/wf',
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  rawBody: JSON.stringify({ wfs: result.wfs, input: { email: 'a@b.com' } }),
-})
-const resumed = await runCtx2(() => handle(config))
-expect(resumed).toEqual({ finished: true })
+const { body } = await post({ wfid: 'checkout' })
+const done = await post({ wfs: body.wfs, input: { address: '1 Main St' } })
+expect(done.body.finished).toBe(true)
+expect((await post({ wfs: body.wfs })).status).toBe(410) // the token is used up
 ```
+
+Worth a test for every emailed link: it works, it works once, and the browser that asked for it cannot go on. A store of your own: `expect(await checkWfStateStoreContract(() => new MyStore())).toEqual([])` from `@prostojs/wf/testing`.
 
 ---
 

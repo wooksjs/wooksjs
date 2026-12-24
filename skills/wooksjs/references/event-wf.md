@@ -13,8 +13,8 @@ For outlets (HTTP/email delivery), see [wf-outlets.md](wf-outlets.md). For paren
 - [Defining Flows](#defining-flows) — `app.flow`, init function
 - [Schema Syntax](#schema-syntax) — items, conditions, loops, subflows
 - [useWfState](#usewfstate-composable) — `ctx<T>()`, `input<I>()`, `schemaId`, `stepId`, `indexes`, `resume`
-- [User Input and Pause/Resume](#user-input-and-pauseresume)
-- [State Serialization](#state-serialization)
+- [User Input and Pause/Resume](#user-input-and-pauseresume) — who gets the input
+- [Store the State](#store-the-state) — rules for `output.state`
 - [Patterns](#patterns) — calculator, interactive wizard
 - [Rules & Gotchas](#rules--gotchas)
 
@@ -30,7 +30,7 @@ Key principles:
 - **Flows are schemas** -- arrays that define execution order with conditions, loops, and branching.
 - **Pause and resume** -- workflows can pause for user input and resume from serialized state.
 - **String-based handlers** -- step handlers can be JavaScript strings (`'ctx.result += input'`),
-  making them storable in databases.
+  storable in a database, but [never from user input](#string-handlers).
 - **Outlets** -- delivery channels (HTTP responses, emails) for pause/resume interactions with
   external systems.
 
@@ -68,9 +68,12 @@ const app2 = createWfApp({}, wooks)
 ### TWooksWfOptions
 
 - `onNotFound` — handler invoked when `start()` finds no flow for the id (never on `resume()`). Must return `{ id, init? }` and be pure — `resolveSchemaId()` also calls it (see [wf-outlets.md](wf-outlets.md#access-control-allow--resumeonly--startonly--block) rule 5).
-- `logger` — `TConsoleBase` for adapter logging (duplicate-step warnings, etc.).
-- `router` — options for the underlying router ([router.md](router.md#configuration)).
+- `logger` — `TConsoleBase` for the app's own messages (duplicate-step warnings, etc.); for `useLogger()` in steps see [event-core.md](event-core.md#useloggertopic-ctx).
+- `eventOptions` — options of every run's event context, e.g. `{ parent }`.
+- `router` — only for the first app on the shared router ([router.md](router.md#configuration)).
 - `strictStepIds` — throw on duplicate `WF_STEP` id instead of warn (default `false`).
+
+Step errors reject `start()`/`resume()` — see [wf-advanced.md](wf-advanced.md#error-handling).
 
 Duplicate step ids are not fatal by default — the **first** registration wins, later ones are ignored with a `logger.warn`. Set `strictStepIds: true` to throw instead (see [Rules & Gotchas](#rules--gotchas)).
 
@@ -93,9 +96,9 @@ const output = await app.start('my-flow', { result: 0 }, {
 
 Parameters:
 - `schemaId` -- flow ID registered with `app.flow()`
-- `inputContext` -- initial context object (`T`)
+- `inputContext` -- initial context object (`T`); not copied, the run changes it
 - `opts` -- optional `TWfRunOptions`:
-  - `input` -- input for the first step (consumed after execution)
+  - `input` -- input for the first step that runs, see [who gets the input](#who-gets-the-input)
   - `spy` -- spy function for observing step execution
   - `cleanup` -- cleanup function called when execution ends (finished, paused, failed). For teardown after every run use `app.attachCleanup(fn)` — see [wf-advanced.md](wf-advanced.md#app-wide-cleanup)
   - `eventContext` -- parent `EventContext` to link to (pass `current()` from an active scope)
@@ -111,7 +114,7 @@ const resumed = await app.resume(output.state, { input: userInput })
 
 `opts` accepts the same `TWfRunOptions` as `start()`. `start()` also takes `expectSchemaId`: the registered flow id the caller judged — if `schemaId` resolves to another flow, `start()` throws before `init` or any step.
 
-`resume()` dispatches ONLY to the flow registered under exactly `state.schemaId` (a `flow()` registration on the same router — first registration wins, like the router — or a custom WF_FLOW handler whose own id equals it), else to the `flow()` registration equal up to leading slashes (`'x'` ↔ `'/x'`). Never via routing look-alikes (`'ADMIN'` under `ignoreCase`, `'/admin'`, an instance id) and never via `onNotFound` — otherwise it throws `Unknown schemaId: <id>`. Flow route params come from `state.flowParams` (persisted at start), not from the stored pattern.
+`resume()` dispatches ONLY to the flow registered under exactly `state.schemaId` (a `flow()` registration on the same router — first registration wins, like the router — or a custom WF_FLOW handler whose own id equals it), else to the `flow()` registration equal up to leading slashes (`'x'` ↔ `'/x'`). Never via routing look-alikes (`'ADMIN'` under `ignoreCase`, `'/admin'`, an instance id) and never via `onNotFound` — otherwise it rejects with `Unknown schemaId: <id>`, as `start()` does. Flow route params come from `state.flowParams` (persisted at start), not from the stored pattern.
 
 ### `app.resolveSchemaId(id)`
 
@@ -124,7 +127,7 @@ Return type of both `start()` and `resume()` — discriminated by `output.finish
 - **Finished** — `finished: true`; final context at `output.state.context`.
 - **Paused** (waiting for input) — `finished: false` with `inputRequired` (the step's input descriptor or outlet signal), `resume(input)`, optional `expires` / `errorList`.
 - **Failed (retriable)** — `finished: false` with `error` (the original `Error`) and `retry(input?)`; produced when a step throws/returns `StepRetriableError` — see [wf-advanced.md](wf-advanced.md#error-handling).
-- All variants carry `state` (`{ schemaId, context, indexes, meta? }` — plain JSON, see [State Serialization](#state-serialization)) and `stepId`.
+- All variants carry `state` (`{ schemaId, context, indexes, meta? }` — plain JSON, see [Store the State](#store-the-state)) and `stepId`.
 
 Distinguish paused from failed by checking `output.error`.
 
@@ -173,9 +176,12 @@ app.step('add', {
 
 Parameters:
 - `id` -- step identifier. Supports router syntax: `'add/:n'`, `'process/*'`.
-- `opts.handler` -- `(ctx: T, input?: I) => void | { inputRequired: IR; expires?: number; errorList?: unknown }` (or return a `StepRetriableError`) -- returning `{ inputRequired }` pauses the workflow; `void` continues. Or a JavaScript string.
-- `opts.input` -- optional input type description (string). When present and no input is provided
-  at runtime, the workflow pauses to request input.
+- `opts.handler` -- `(ctx: T, input?: I) => void | { inputRequired: IR; expires?: number; errorList?: unknown }` (or return a `StepRetriableError`) -- returning `{ inputRequired }` pauses the workflow; `void` continues. Or a JavaScript string. Any other returned value is ignored, a plain `Error` too: throw it.
+- `opts.input` -- optional description of the input (any value; it becomes `inputRequired`). When present, the
+  handler runs only when there is an input, else the workflow pauses. Only `undefined` counts as missing.
+  TypeScript gives the answer the type of the description: if they differ, write `app.step<any>(…)`.
+- The `input` parameter is typed, not checked: validate what comes from a client.
+- A falsy `inputRequired` (`false`, `0`, `''`, `null`) does not pause.
 
 ### Function handlers
 
@@ -212,16 +218,16 @@ app.step('multiply', { handler: 'ctx.result *= 2' })
 Useful when workflow definitions are stored in a database -- serializable and loadable dynamically.
 
 **Not a security sandbox:** the text runs as JavaScript in your process and can escape its scope. Never build
-handlers, conditions or schemas from user input. By name the scope offers only `ctx`, `input`, and `StepRetriableError`
-(no `require`, `import`, `process`, `console`) -- return
-`new StepRetriableError(new Error(...))` to fail retriably (see [wf-advanced.md](wf-advanced.md#error-handling)).
+handlers, conditions or schemas from user input. By name the scope offers `ctx`, `input`, `StepRetriableError` and JavaScript's
+own globals (`Math`, `JSON`); `console`, `process`, `fetch` are `null`. The text is ONE expression: no `if`, `throw`, `return`.
+To fail retriably: `'ctx.total < 0 ? new StepRetriableError(new Error("Negative total")) : undefined'`.
 Use function handlers for anything needing Node.js APIs, imports, async operations, or composables.
 
 ---
 
 ## Parametric Steps
 
-Step IDs support the same router syntax as HTTP routes.
+Step IDs support the same router syntax as HTTP routes. A step with a plain id wins over a pattern that also fits.
 
 ### Named parameters
 
@@ -298,7 +304,7 @@ app.flow('calculate', [
 Parameters:
 - `id` -- flow identifier. Supports router syntax (e.g. `'process/:type'`).
 - `schema` -- array of step references, conditions, and loops (see Schema Syntax).
-- `prefix` -- optional prefix prepended to step IDs during resolution.
+- `prefix` -- optional prefix put before the step IDs, with a `/`; an id that begins with `/` stays as it is.
 - `init` -- optional async function; runs before EVERY start AND resume of the flow.
 
 ### Flow init function
@@ -325,7 +331,9 @@ Flow schemas are arrays of step references and control structures.
 A schema (`TWorkflowSchema<T>`) is an array; each item is one of:
 
 - `'step-id'` -- string shorthand for a step reference.
-- `{ id, input?, condition? }` -- step reference with static input and/or condition.
+- `{ id, input?, condition? }` -- step reference with static input and/or condition. The input of `start()`/`resume()`
+  **replaces** the static one (two objects are merged, the caller wins): never put a price or a permission there for the
+  first step or a step that pauses.
 - `{ steps, condition?, while?, maxRounds? }` -- subflow: nested schema, optionally conditional or looped.
 - `{ break: cond }` / `{ continue: cond }` -- loop controls (mutually exclusive).
 
@@ -371,7 +379,10 @@ are the evaluation scope directly (not via `ctx.` prefix):
 // If context is { result: 5, items: [] }:
 // condition: 'result > 3'       -> true
 // condition: 'items.length > 0' -> false
+// condition: 'missing > 3'      -> throws `missing is not defined`, the run fails
 ```
+
+Give every field that a string condition names a value at the start (`undefined` is enough), or use a function.
 
 ### Loops (`while`)
 
@@ -390,10 +401,10 @@ app.flow('retry-flow', [
 ```
 
 Loop constructs:
-- `while` -- condition string evaluated before each iteration (not again when a paused iteration resumes)
+- `while` -- condition (string or function) evaluated before each iteration (not again when a paused iteration resumes)
 - `maxRounds` -- rounds one run may take without a pause (default 10,000); one more throws, so an endless loop fails instead of hanging the process. A resume counts from zero
-- `break` -- condition string; if truthy, exits the loop
-- `continue` -- condition string; if truthy, skips to next iteration
+- `break` -- condition; if truthy, exits the loop (at the top level it ends the flow: finished)
+- `continue` -- condition; if truthy, skips to next iteration
 
 `break` / `continue` act on the `steps` list they stand in: in a group nested in the loop body they end only that group. A resume re-enters exactly the paused step without re-checking its `condition` or those around it.
 
@@ -436,11 +447,11 @@ app.step('my-step', {
     const { ctx, input, schemaId, stepId, indexes, resume, flowParams } = useWfState()
 
     ctx<MyContext>()    // mutable workflow context (type T)
-    input<MyInput>()   // current step's input (or undefined)
+    input<MyInput>()   // input of start()/resume() for the first step that runs, else undefined
     schemaId           // flow ID being executed (registered id, e.g. 'user/:id')
     flowParams<{ id: string }>() // flow route params ('user/:id' started as 'user/42' → { id: '42' }) — see Parametric flow IDs
     stepId()           // normalized '/<id>' of the current step ('/add/5'), null before the first step
-    indexes()          // live position in the schema, e.g. [2] or [1, 0] inside a sub-flow
+    indexes()          // position in the schema: [2], or [1, 0] in a subflow
     resume             // boolean: true if this is a resumed execution
   },
 })
@@ -463,17 +474,7 @@ app.step('transform', {
 
 ### `input<I>()`
 
-Returns the input for this step (from schema or from resume):
-
-```ts
-app.step('configure', {
-  handler: () => {
-    const { input } = useWfState()
-    const config = input<{ port: number; host: string }>()
-    if (config) { /* use the provided input */ }
-  },
-})
-```
+Returns the input of this `start()` / `resume()` call, for the first step that runs. **The static `input` of the schema is NOT in it**: that one arrives only as the second argument of the handler.
 
 ---
 
@@ -504,55 +505,52 @@ const final = await app.resume(output.state, { input: 'user@example.com' })
 // final.finished === true
 ```
 
-### Full pause/resume pattern
+### Ask from the handler
 
 ```ts
-const app = createWfApp<{ username?: string; authenticated?: boolean }>()
+const app = createWfApp<{ id: string; address?: string }>()
 
-app.step('get-credentials', {
-  input: '{ username: string, password: string }',
-  handler: (ctx, input) => {
-    ctx.username = input.username
-    ctx.authenticated = validate(input.username, input.password)
+app.step('address', {
+  handler: (order, input?: { address?: string }) => {
+    if (!input?.address) return { inputRequired: { fields: ['address'] } } // may add `expires` (ms timestamp)
+    order.address = input.address
   },
 })
-
-app.step('welcome', {
-  handler: (ctx) => console.log(`Welcome, ${ctx.username}!`),
-})
-
-app.flow('login', [{ id: 'get-credentials' }, { id: 'welcome' }])
-
-// Start -- pauses at get-credentials
-const output = await app.start('login', {})
-
-// Save state to database
-const savedState = JSON.stringify(output.state)
-
-// Later, resume with user input
-const state = JSON.parse(savedState)
-const final = await app.resume(state, {
-  input: { username: 'alice', password: 'secret' },
-})
-// final.finished === true
 ```
+
+Under an [outlet trigger](wf-outlets.md) neither form works (500 `WF_UNKNOWN_OUTLET`): return `outletHttp(form)` there.
+
+### Who gets the input
+
+- ONE step gets it: the first one that runs. Save in the context what later steps need.
+- At a start, a step or group skipped by its `condition` leaves it for the next; a group that was entered and a `break` / `continue` item use it up, even when no step ran in them.
+- At a resume the waiting step runs again from its first line, now with the input: do nothing before `if (!input)` that must not happen twice. Steps before it do not run again.
+
+### Composables do not survive a pause
+
+Your own `defineWook` / `cached` data lives for one `start()` or one `resume()`. A list of errors collected there is empty after the answer, and wrong input passes. Keep everything later steps need in the context (plain JSON data: a `Date` comes back as a string, a `Map` empty).
 
 ---
 
-## State Serialization
-
-`output.state` is plain JSON. Serialize for persistence:
+## Store the State
 
 ```ts
-// Save
-await db.save('workflow:123', JSON.stringify(output.state))
+const output = await app.start('delivery', { id: 'A-1' })
+if (!output.finished) await db.paused.insert({ id, userId, state: JSON.stringify(output.state) })
 
-// Load and resume
-const saved = JSON.parse(await db.load('workflow:123'))
-const result = await app.resume(saved, { input: userInput })
+// later, in another request
+const row = await db.paused.takeById(id) // read AND delete in one operation
+const next = await app.resume(JSON.parse(row.state), { input: { address: '1 Main St' } })
 ```
 
-Do not modify the `state` object -- `indexes` tracks the workflow's exact position. A run moves the state object it gets, so store the text and use each state once: resuming a finished state runs the flow again from its first step. The position is a place, not a step name: after a change of the flow, stored runs go on at the wrong step, so register the changed flow under a new id.
+| # | Rule |
+| - | ---- |
+| 1 | **Never take the state from the client** (it decides flow, step and data) and never send it there. Send an id, or use the [outlet trigger](wf-outlets.md). |
+| 2 | Use a state once: with a separate read and delete two requests both resume, and the customer pays twice. |
+| 3 | Store the text, not the object: a run changes the state object it gets. Resuming it a second time goes on elsewhere, a finished one starts from the beginning. After a rejected `resume()` the stored text can be resumed again. |
+| 4 | Compare the stored owner with the user who resumes. Store the new state when the run pauses again. |
+| 5 | The state holds a position, not a step id: changing the order of a flow breaks waiting runs. Register the changed flow under a new id until the old runs are over. |
+| 6 | `output.expires` is not enforced by `resume()`: store and compare it yourself. |
 
 ---
 
@@ -606,15 +604,15 @@ output = await app.resume(output.state, { input: 'pro' })
 | 1   | Provide `<T>` to `createWfApp<T>()` and `ctx<T>()` for type safety. |
 | 2   | `start()` / `resume()` return Promises — `await` them. |
 | 3   | Composables must be called inside a step handler (or flow `init`, which runs in context). |
-| 4   | String handlers see only `ctx`, `input`, and `StepRetriableError` by name (no `require`/`import`/`process`/`console`), but this is no security sandbox: never from user input. Use function handlers for anything non-trivial. |
+| 4   | String handlers and conditions are no sandbox: never from user input. Use function handlers for anything non-trivial. |
 | 5   | Step IDs are router paths: `'process/items'` is two segments. Use `'process-items'` for flat IDs. |
 | 6   | Step IDs must be unique: re-registering an id is **first-win** (later handler ignored) + a `logger.warn`. Set `strictStepIds: true` to throw instead. A plain id next to a pattern that also matches it (`notify/email`, `notify/:channel`) is a step of its own and is preferred. |
 | 7   | Flow ids throw on duplicate within the same app instance; across apps sharing a router they are first-win like step ids. |
 | 8   | Register steps before the flows that reference them — `flow()` validates step ids against the router at registration and throws `Step "/<id>" not found.` otherwise. |
-| 9   | The router is a process-global singleton unless you pass an explicit `Wooks`/adapter to `createWfApp`, so step ids collide **across apps too**. In tests, `beforeEach(() => clearGlobalWooks())` (from `wooks`) to reset it — see [wf-advanced.md](wf-advanced.md#testing). |
+| 9   | The router is a process-global singleton unless you pass an explicit `Wooks`/adapter to `createWfApp`, so step ids collide **across apps too**. In tests: `createWfApp({}, new Wooks())` — see [wf-advanced.md](wf-advanced.md#testing). |
 | 10  | Conditions access context properties directly: `'result > 10'` checks `context.result` (no `ctx.` prefix). |
-| 11  | Input is cleared after first step — subsequent steps get input only via `resume()`. |
+| 11  | Input goes to one step only, and the caller's input replaces the static one — see [who gets the input](#who-gets-the-input). |
 | 12  | Flow `init` runs before EVERY start and resume — guard context initialization with `useWfState().resume`. |
 | 13  | Prefer parametric steps over duplication (`add/:n` vs `add-5`/`add-10`); keep branching in schema conditions, not handler code. |
-| 14  | Do not modify `output.state` — `indexes` tracks exact position. |
+| 14  | Do not modify `output.state`; use each stored state once — see [Store the State](#store-the-state). |
 | 15  | Step errors propagate from `start()`/`resume()` — see [wf-advanced.md](wf-advanced.md#error-handling). |

@@ -5,7 +5,7 @@ All composables accept an optional `ctx` parameter to skip the ALS lookup. See [
 ## Contents
 
 - [`useRequest`](#userequestctx) — method/url/headers/body/IP/limits
-- [`useHeaders`](#useheadersctx) — `IncomingHttpHeaders` shortcut
+- [`useHeaders`](#useheadersctx-incominghttpheaders) — `IncomingHttpHeaders` shortcut
 - [`useCookies`](#usecookiesctx) — `getCookie(name)` (returns `null` if missing)
 - [`useUrlParams`](#useurlparamsctx) — query params
 - [`useAuthorization`](#useauthorizationctx) — Basic/Bearer parsing
@@ -20,7 +20,7 @@ Primary request composable.
 
 ```ts
 import { useRequest } from '@wooksjs/event-http'
-const { method, url, headers, rawBody, getIp, protocol, host, reqId } = useRequest()
+const { method, url, headers, rawBody, getIp } = useRequest()
 ```
 
 **Returned properties:**
@@ -28,12 +28,12 @@ const { method, url, headers, rawBody, getIp, protocol, host, reqId } = useReque
 | Property         | Type                                              | Description                                      |
 | ---------------- | ------------------------------------------------- | ------------------------------------------------ |
 | `raw`            | `IncomingMessage`                                 | Node.js raw request object                       |
-| `url`            | `string`                                          | Request URL                                      |
+| `url`            | `string`                                          | Path with the query, as sent                     |
 | `method`         | `string`                                          | HTTP method                                      |
 | `headers`        | `IncomingHttpHeaders`                             | Request headers                                  |
 | `rawBody`        | `() => Promise<Buffer>`                           | Lazy: reads and decompresses request body        |
 | `bodyStream`     | `(opts?: { maxSize?, readTimeoutMs? }) => Readable` | Body as a stream (backpressure, decompressed), for large uploads |
-| `reqId`          | `() => string`                                    | Lazy UUID per request                            |
+| `reqId`          | `() => string`                                    | Lazy UUID per request, same as `useEventId().getId()` |
 | `getIp()`        | `() => string`                                    | Client IP via the app's `trustProxy` ([Proxy trust](#proxy-trust)) |
 | `protocol()`     | `() => 'http' \| 'https'`                         | Client's protocol via `trustProxy`               |
 | `host()`         | `() => string`                                    | Requested host (with port) via `trustProxy`      |
@@ -50,13 +50,13 @@ setMaxCompressed(5 * 1024 * 1024) // 5 MB
 setReadTimeoutMs(30_000)          // 30 seconds
 ```
 
-Default limits: `maxCompressed: 1MB`, `maxInflated: 10MB`, `maxRatio: 100`, `readTimeoutMs: 10s`.
+Default limits (`DEFAULT_LIMITS`): `maxCompressed: 1MB` (compressed bodies as sent), `maxInflated: 10MB` (body as you read it, also when sent uncompressed), `maxRatio: 100`, `readTimeoutMs: 10s` (without a byte from the client). Change them before you read the body; for the whole app: `requestLimits`.
 
 Matching getters read the current (possibly overridden) values: `getMaxCompressed()`, `getMaxInflated()`, `getMaxRatio()`, `getReadTimeoutMs()`.
 
-Limit setters use copy-on-write; they do not affect other requests.
+Limit setters do not affect other requests.
 
-Exceeding limits throws `HttpError` automatically rendered to the client: `413` (compressed/inflated size or compression ratio), `415` (unknown Content-Encoding — supported: gzip/deflate/br, plus identity — or more than two stacked), `400` (body does not decompress), `408` (read timeout). `setReadTimeoutMs(0)` disables the timeout. The answer reaches a client that is still sending; one that has not finished 5 s after it is disconnected. Size limits and decompression apply to `app.fetch()` / `app.request()` bodies too.
+Exceeding limits throws `HttpError` automatically rendered to the client: `413` (compressed/inflated size or compression ratio), `415` (unknown Content-Encoding — supported: gzip/deflate/br, plus identity — or more than two stacked), `400` (body does not decompress), `408` (read timeout). `setReadTimeoutMs(0)` disables the timeout. The answer reaches a client that is still sending; one that has not finished 5 s after it is disconnected. Size limits and decompression apply to `app.fetch()` / `app.request()` bodies too, the time limit does not.
 
 ---
 
@@ -80,20 +80,20 @@ const session = getCookie('session_id') // parsed + cached
 // raw = raw Cookie header string
 ```
 
-`getCookie()` returns `null` (not `undefined`) when a cookie does not exist. Names are case-sensitive.
+`getCookie()` returns the decoded value, or `null` (not `undefined`) when a cookie is missing or empty. Names are case-sensitive. Cookies are neither signed nor encrypted: keep a random id in them, the data on the server.
 
 ---
 
 ## `useUrlParams(ctx?)`
 
-Access URL query parameters. `params()` returns a `WooksURLSearchParams` — `URLSearchParams` plus a typed `toJson<T>()`.
+Access URL query parameters. `params()` returns a `WooksURLSearchParams` — `URLSearchParams` plus `toJson<T>()`.
 
 ```ts
 const { params, toJson, raw } = useUrlParams()
 
 const page = params().get('page')         // standard URLSearchParams API
 const tags = params().getAll('tags')      // raw repeated values
-const query = toJson<{ page: string }>()  // safe plain object (rules below)
+const query = toJson()                    // unknown: a safe plain object (rules below); T is only on params().toJson<T>()
 const rawQuery = raw()                     // '?page=1&tags[]=a&tags[]=b'
 ```
 
@@ -122,6 +122,8 @@ const { authorization, type, credentials, is, basicCredentials } = useAuthorizat
 | `is(type)`           | `boolean`                        | Check auth scheme: `'basic'`, `'bearer'`, or any custom scheme |
 | `basicCredentials()` | `{ username, password } \| null` | Decoded (UTF-8) Basic credentials, split at the first `:`      |
 
+These only read the header: verifying the token or password is your job. A `401` should carry `useResponse().setHeader('www-authenticate', 'Bearer')`.
+
 ---
 
 ## `useAccept(ctx?)`
@@ -133,6 +135,8 @@ const { accept, has } = useAccept()
 if (has('json')) { /* ... */ }
 if (has('image/png')) { /* ... */ }
 ```
+
+A text search, not a negotiation: `application/json;q=0` counts as accepted, `*/*` only when it is the whole header, `text/*` never. When the answer depends on it, add `useResponse().vary('Accept')`.
 
 ---
 
@@ -149,7 +153,18 @@ const lang = useAcceptLanguage().negotiate(['en', 'de', 'pt-BR'], 'en') // tag a
 | 2 | Per range: exact tag (case-insensitive) → first available tag it covers (`en` → `en-US`) → truncations (`de-CH` → `de`). `*` = first non-excluded available. |
 | 3 | No match → `fallback` (else `undefined`). |
 | 4 | **Every `negotiate()` call adds `Vary: Accept-Language`.** `languages()` (ranked list) and `acceptLanguage` (raw) add nothing. |
-| 5 | Header only. Query/cookie/user preference = app policy → put the whole policy in `createHttpApp({ resolveLocale })`, read it anywhere with `useLocale().get()` (event-core, see [event-core.md](event-core.md)). Wooks never translates. |
+| 5 | Header only. Query/cookie/user preference = app policy → put the whole policy in `createHttpApp({ resolveLocale })`, read it anywhere with `useLocale().get()` ([event-core.md](event-core.md#uselocalectx--get-set-)). |
+| 6 | Compare a cookie or query value with your list; the client can send any text. |
+
+```ts
+createHttpApp({
+  resolveLocale: () => {
+    useResponse().vary('Cookie')
+    const chosen = useCookies().getCookie('lang')
+    return languages.find((l) => l === chosen) ?? useAcceptLanguage().negotiate(languages, 'en')
+  },
+})
+```
 
 ---
 
@@ -168,20 +183,20 @@ createHttpApp({ trustProxy: 1, proxyHeaders: 'forwarded' }) // RFC 7239 instead 
 | # | Rule |
 |---|---|
 | 1 | Default `false`: forwarding headers ignored; IP = socket peer, protocol = socket TLS, host = `Host`. |
-| 2 | Client = right-most hop that is NOT trusted, walking from the socket (hop 0) through `X-Forwarded-For` / `Forwarded: for=` right-to-left. Client-written entries are never reached. An entry a trusted hop wrote that is missing/empty/malformed/not an address (or a `Forwarded` element without `for=`) → client UNKNOWN `''` — never the proxy's own address. `Forwarded` is split from the right + strict RFC 7239 grammar, so a client's unterminated quote can't move the proxies' element boundaries. |
-| 3 | `trustProxy: true` throws at startup (would let clients pick their IP) — use the hop count. Invalid IP/CIDR (prefix must be plain digits in range) also throws. Empty list = trust nothing. |
-| 3e | `{ addresses, hops }` (`TTrustProxyCapped`): hop `i` trusted only if `i < hops` AND address in `addresses` (list entries). Use when clients can sit INSIDE the trusted range (same-VPC callers): a bare list would follow such a client's own XFF entries. `hops` must be an integer ≥ 1 and `addresses` non-empty, else throws at startup. Unknown peer → trusts nothing. |
-| 3a | Addresses are normalised: IPv4-mapped IPv6, dotted or hex (`::ffff:10.0.0.5`, `::ffff:a00:5`) → `10.0.0.5` for matching, predicates and `getIp()`. A throwing predicate fails closed (client `''`, logged once). |
-| 3c | No forwarding header at all (or only empty elements) from a trusted peer → the PEER is the client (direct internal call). A present but malformed entry → `''`. `Forwarded` structure is strict; `for=` may also be an unquoted IP / IP:port or a bare IPv6 (`for=2001:db8::1`, `for="2001:db8::1"`). A malformed entry from hop 0 (your own proxy) is warned once. |
-| 3d | A proxy copying the raw client `Host` into `Forwarded: host="…"` must escape it (or omit `host`) — else the client can inject an element. |
-| 3b | `host()` validated with the same rule with or without trust (malformed → `''`). It is client-chosen: allowlist before building absolute URLs. |
-| 4 | Only ONE header family is read (`proxyHeaders`, default `'x-forwarded'`). |
-| 5 | `'x-forwarded'`: `X-Forwarded-Proto`/`-Host` = right-most entry, only if hop 0 is trusted (edge sets, inner proxies pass through). `'forwarded'`: per-element walk, outermost trusted `proto=`/`host=` wins. Invalid proto/host ignored. |
-| 6 | `getIp({ trustProxy })` is DEPRECATED with either value (`@deprecated` overload; logs a warning once). `true`: exactly ONE hop (right-most XFF) of a KNOWN peer, not the left-most; unknown peer → `''`. `false`: the socket peer, normalised like `getIp()`. |
-| 6a | CDN → load balancer → app: `trustProxy: 2` (the CDN appends the viewer to XFF, the LB appends the CDN edge), or a predicate that checks hop 0 against your network and hop 1 against the CDN's published ranges. Lock the LB to the CDN at the network level — otherwise clients skip the CDN and forge XFF. There is deliberately NO option for a CDN client-address header (`CloudFront-Viewer-Address`, `CF-Connecting-IP`, `True-Client-IP`): it is only as trustworthy as that lock and carries no per-hop record; prefer `getIp()`. |
-| 7 | `app.fetch()`/`request()` inside a request inherit the caller's resolved ip/protocol/host (and locale). With NO caller the peer is unknown: list/predicate trust read no forwarding headers, `getIp()` = `''`, protocol/host from the Request URL; pass `app.fetch(req, { remoteAddress, encrypted })` on Bun/Deno/edge. A hop count still trusts whatever sits in front. |
-| 8 | Outside a request: `resolveForwarded(req, compileTrustProxy(opt), proxyHeaders, onIssue?)` → `{ ip, protocol, host }`; `onIssue` gets `{ kind: 'trust-error' }` / `{ kind: 'malformed', hop: 0 }` (`TForwardedIssue`). |
-| 9 | `getIpList()` is raw and forgeable — never use it for decisions. |
+| 2 | Client = right-most hop that is NOT trusted, walking from the socket (hop 0) through `X-Forwarded-For` / `Forwarded: for=` right-to-left. Client-written entries are never reached. An entry a trusted hop wrote that is empty/malformed/not an address (or a `Forwarded` element without `for=`) → client UNKNOWN `''` — never the proxy's own address. |
+| 3 | `trustProxy: true` throws at startup (would let clients pick their IP) — use the hop count. Invalid IP/CIDR and `hops` < 1 throw too. Empty list = trust nothing. |
+| 4 | `{ addresses, hops }`: hop `i` trusted only if `i < hops` AND its address is in the list. Use it when clients can sit INSIDE the trusted range (same network): a bare list would follow such a client's own `X-Forwarded-For` entries. |
+| 5 | A hop count is right only if EVERY request passes that many proxies; with a higher number, or an open way around the proxy, the client chooses its own address. |
+| 6 | Addresses are normalised: `::ffff:10.0.0.5` → `10.0.0.5` in lists, predicates and `getIp()`. A throwing predicate trusts nobody (`getIp()` = `''`, logged once). |
+| 7 | No forwarding header from a trusted peer → the PEER is the client (internal call). All hops trusted → the left-most entry. `for=unknown` / `for=_x` → that text. A malformed entry of your own proxy makes the client `''` and is warned once: decide what a rate limiter does with `''`. |
+| 8 | A proxy copying the raw client `Host` into `Forwarded: host="…"` must escape it (or omit `host`) — else the client can inject an element. |
+| 9 | `host()` is client-chosen (malformed → `''`): compare with your own hosts before building links or redirects. |
+| 10 | Only ONE header family is read (`proxyHeaders`, default `'x-forwarded'`). |
+| 11 | `'x-forwarded'`: `X-Forwarded-Proto`/`-Host` = right-most entry, only if hop 0 is trusted (edge sets, inner proxies pass through). `'forwarded'`: outermost trusted `proto=`/`host=` wins. Invalid values ignored. |
+| 12 | CDN → load balancer → app: `trustProxy: 2`, or a predicate that checks hop 0 against your network and hop 1 against the CDN's published ranges. Lock the load balancer to the CDN at the network level — otherwise clients skip the CDN and forge the header. There is no option for a CDN's own address header (`CF-Connecting-IP`, `True-Client-IP`): anybody who gets around the CDN can send it. |
+| 13 | `app.fetch()`/`request()` inside a request inherit the caller's resolved ip/protocol/host. With NO caller: `getIp()` = `''`, protocol/host from the URL, list/predicate trust nobody; pass `app.fetch(req, { remoteAddress, encrypted })` on Bun/Deno. A hop count still trusts whatever sits in front. |
+| 14 | Outside a request: `resolveForwarded(req, compileTrustProxy(opt), proxyHeaders, onIssue?)` → `{ ip, protocol, host }`. |
+| 15 | `getIpList()` is raw and forgeable — never use it for decisions. Call `getIp()` without arguments. |
 
 ---
 
@@ -191,5 +206,3 @@ createHttpApp({ trustProxy: 1, proxyHeaders: 'forwarded' }) // RFC 7239 instead 
 - `rawBody()` decompresses gzip/deflate/brotli automatically; limits enforced.
 - `bodyStream(opts)`: `maxSize` (default `maxInflated`, counts sent AND inflated bytes; `maxCompressed`/`maxRatio` don't apply), `readTimeoutMs` = no bytes from the client (a slow consumer doesn't count). `413`/`415` known from headers throw at the call, later `413`/`408`/`400` fail the stream with the same `HttpError`; the client still gets the answer. ONCE only: 2nd `bodyStream()` / `rawBody()` after it throws; after `rawBody()` it streams the buffer. Files/forms → `useBody().file()` / `parts()` ([http-body.md](http-body.md)).
 - A child `EventContext` reads the PARENT's body through `rawBody()` unless seeded: `seedRawBody(childCtx, bytes)` (`@wooksjs/event-http`), or `seedBody()` from `@wooksjs/http-body` for a parsed value ([http-body.md](http-body.md)).
-- `getCookie(name)` returns `null` (not `undefined`) for missing. Use it instead of parsing all cookies when you need a few.
-- `useRequest()` limit setters are copy-on-write — do not affect other requests.
