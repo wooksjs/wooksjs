@@ -131,7 +131,7 @@ app.step('double', {
 })
 ```
 
-String handlers run in a restricted sandbox with only `ctx` (the workflow context), `input` (the step input), and `StepRetriableError` available. They cannot access Node.js APIs, imports, or composables.
+String handlers can use `ctx` (the workflow context), `input` (the step input) and `StepRetriableError`, no imports and no composables. This is not a security sandbox: the text runs as JavaScript in your process, so never build it from user input.
 
 A string handler signals a retriable failure by **returning** (not throwing) a `StepRetriableError`:
 

@@ -839,9 +839,17 @@ export class WooksHttp extends WooksAdapterBase {
         // Otherwise use the normal HttpResponse capture path.
         if (rawChunks || rawStatusCode > 0) {
           const body = rawChunks ? Buffer.concat(rawChunks) : null
+          // set with `setHeader()` / `statusCode`; `writeHead()` wins, as in Node.js
+          const headers: Record<string, string | string[]> = {}
+          for (const [name, value] of Object.entries(fakeRes.getHeaders())) {
+            headers[name] = Array.isArray(value) ? value : String(value)
+          }
+          for (const [name, value] of Object.entries(rawHeaders ?? {})) {
+            headers[name.toLowerCase()] = value
+          }
           webResponse = new Response(body && body.length > 0 ? body : null, {
-            status: rawStatusCode || 200,
-            headers: rawHeaders ? recordToWebHeaders(rawHeaders) : undefined,
+            status: rawStatusCode || fakeRes.statusCode,
+            headers: recordToWebHeaders(headers),
           })
         } else {
           webResponse = response.toWebResponse()

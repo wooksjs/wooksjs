@@ -22,7 +22,8 @@ export interface TWooksCliOptions {
   onNotFound?: TWooksHandler
   onUnknownCommand?: (params: string[], raiseError: () => void) => unknown
   logger?: TConsoleBase
-  eventOptions?: EventContextOptions
+  /** Options of every event context, for example a `parent` context. */
+  eventOptions?: Partial<EventContextOptions>
   cliHelp?: TCliHelpRenderer | TCliHelpOptions
   router?: TWooksOptions['router']
 }
@@ -182,7 +183,7 @@ export class WooksCli extends WooksAdapterBase {
     const pathParams = parsedFlags._
     const path = `/${pathParams.map((v) => encodeURI(v).replace(/[/?]/gu, encodeURIComponent)).join('/')}`
     return createCliContext(
-      this.getEventContextOptions(),
+      { ...this.getEventContextOptions(), ...this.opts?.eventOptions },
       {
         opts: _opts,
         argv,
@@ -222,7 +223,13 @@ export class WooksCli extends WooksAdapterBase {
             return error
           }
         } else {
-          this.onUnknownCommand(pathParams)
+          try {
+            await this.onUnknownCommand(pathParams)
+          } catch (error) {
+            // `useCommandLookupHelp()` throws its suggestion
+            this.onError(error as Error)
+            return error
+          }
           return new Error('Unknown command')
         }
       },
@@ -242,16 +249,15 @@ export class WooksCli extends WooksAdapterBase {
    * Triggers `unknown command` processing and callbacks
    * @param pathParams `string[]` containing command
    */
-  onUnknownCommand(pathParams: string[]) {
+  onUnknownCommand(pathParams: string[]): unknown {
     const raiseError = () => {
       this.error(`${__DYE_RESET__}Unknown command: ${pathParams.join(' ')}`)
       process.exit(1)
     }
     if (this.opts?.onUnknownCommand) {
-      this.opts.onUnknownCommand(pathParams, raiseError)
-    } else {
-      raiseError()
+      return this.opts.onUnknownCommand(pathParams, raiseError)
     }
+    raiseError()
   }
 
   protected error(e: string | Error) {

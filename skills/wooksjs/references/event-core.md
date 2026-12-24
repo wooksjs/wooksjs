@@ -80,7 +80,7 @@ a === b // true
 
 ### `cachedBy<K, V>(fn: (key: K, ctx: EventContext) => V): (key: K, ctx?: EventContext) => V`
 
-Parameterized cached computation. Maintains a `Map<K, V>` per context -- one cached result per unique key.
+Parameterized cached computation. Maintains a `Map<K, V>` per context -- one cached result per unique key. A child context reuses what a parent has computed; what a child computes stays its own. A throwing factory is not cached (runs again), unlike `cached`.
 
 ```ts
 const getCookie = cachedBy((name: string, ctx) => {
@@ -205,7 +205,7 @@ get('id') // typed as string
 
 ### `useEventId(ctx?): { getId: () => string }`
 
-Lazy UUID per event. Generated on first `getId()` call, cached for event lifetime.
+Lazy UUID per event. Generated on first `getId()` call, cached for event lifetime. A child event (WebSocket message, nested workflow run) has its own ID.
 
 ```ts
 const { getId } = useEventId()

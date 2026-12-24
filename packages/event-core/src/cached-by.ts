@@ -27,10 +27,20 @@ export function cachedBy<K, V>(
   const mapSlot = cached(() => new Map<K, V>())
   return (k, ctx?) => {
     const c = ctx ?? current()
-    const map = c.get(mapSlot)
-    if (!map.has(k)) {
-      map.set(k, fn(k, c))
+    const own = c.getOwn(mapSlot)
+    if (own.has(k)) {
+      return own.get(k) as V
     }
-    return map.get(k) as V
+    // like `cached`: what a parent has computed is reused, what a child computes stays its own
+    let parent = c['_shouldTraverseParent'](mapSlot._id) ? c.parent : undefined
+    for (; parent; parent = parent.parent) {
+      const map = parent.hasOwn(mapSlot) ? parent.getOwn(mapSlot) : undefined
+      if (map?.has(k)) {
+        return map.get(k) as V
+      }
+    }
+    const value = fn(k, c)
+    own.set(k, value)
+    return value
   }
 }

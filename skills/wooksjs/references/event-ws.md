@@ -117,7 +117,6 @@ const ws = createWsApp({ heartbeatInterval: 30_000 })
 | Option               | Default                | Effect                                                                          |
 |----------------------|------------------------|----------------------------------------------------------------------------------|
 | `heartbeatInterval`  | `30000`                | ping interval ms; `0` disables. Standalone `listen()` mode only.                 |
-| `heartbeatTimeout`   | —                      | declared but currently unused — liveness is checked at the next `heartbeatInterval` tick |
 | `messageParser`      | JSON parse + shape check | `(raw: Buffer \| string) => WsClientMessage`                                   |
 | `messageSerializer`  | `JSON.stringify`       | `(msg: WsReplyMessage \| WsPushMessage) => string \| Buffer`                     |
 | `logger`             | built-in logger        | `TConsoleBase`                                                                   |
@@ -494,7 +493,7 @@ runInCtx(() => {
 | 10 | `WsError` in `onConnect`: 401/403 → WS close code 1008; others → 1011, reason = its message. Any other error: 1011 `Internal Error`, logged. |
 | 11 | A message exceeding `maxMessageSize` (default 1MB) closes the connection with 1009. Invalid JSON, or a non-string `event`/`path`, is silently dropped (no error reply). |
 | 12 | Heartbeat runs only in standalone `listen()` mode — it is NOT started in HTTP-integrated mode (`createWsApp(http)` + `http.upgrade`); stale connections are not pinged/closed there. |
-| 13 | Heartbeat interval defaults to 30s; set to 0 to disable. `heartbeatTimeout` has no effect — dead connections are closed (1001 "Heartbeat timeout") on the next interval tick. |
+| 13 | Heartbeat interval defaults to 30s; set to 0 to disable. Dead connections are closed (1001 "Heartbeat timeout") on the next interval tick. |
 | 14 | `ws.close()` stops the `http.Server` created by `listen()`; in HTTP-integrated mode the server stays up until `http.close()`. |
 | 15 | Transport channel format: `ws:room:{roomName}`. `excludeId` is per-connection — same user on multiple sockets will still get the broadcast on other sockets. |
 | 16 | Empty rooms auto-cleaned; `leaveAll` on disconnect is automatic. |

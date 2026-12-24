@@ -35,7 +35,7 @@ const app = createCliApp()
 | `onUnknownCommand` | `(params: string[], raiseError: () => void) => unknown` | Callback before "unknown command" error    |
 | `cliHelp`          | `TCliHelpRenderer \| TCliHelpOptions` | Help renderer instance or help options                    |
 | `router`           | `TWooksOptions['router']`             | Router options — [router.md](router.md#configuration)     |
-| `eventOptions`     | `EventContextOptions`                 | Declared but not consumed by `WooksCli` — passing it has no effect; context options are derived from the Wooks logger |
+| `eventOptions` | `Partial<EventContextOptions>` | options of every command's event context, e.g. `{ parent }` |
 
 Second argument `wooks` accepts a `Wooks` or `WooksAdapterBase` instance to share routing with another adapter (e.g., HTTP).
 
@@ -238,7 +238,7 @@ if (useAutoHelp(['help', 'h'], false)) return  // -h or --help, no colors
 
 ### `useCommandLookupHelp(lookupDepth?: number): void`
 
-Provide "did you mean?" suggestions for unknown commands. Throws an error with suggestions if a partial match is found. Best used in `onUnknownCommand`.
+Provide "did you mean?" suggestions for unknown commands. Throws an error with suggestions if a partial match is found. Best used in `onUnknownCommand`. What that callback throws goes to `onError` (default: print the message, exit 1).
 
 ```ts
 import { createCliApp, useCommandLookupHelp } from '@wooksjs/event-cli'

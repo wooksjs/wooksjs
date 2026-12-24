@@ -50,7 +50,7 @@
   },
   "peerDependencies": {
     "@prostojs/logger": "^0.4.4",
-    "@prostojs/router": "^0.3.8",
+    "@prostojs/router": "^0.3.9",
     "@wooksjs/event-core": "workspace:^",
     "wooks": "workspace:^",
     "ws": "^8.23.0"

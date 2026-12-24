@@ -92,4 +92,23 @@ describe('cachedBy', () => {
     expect(getDouble(7, ctx)).toBe(14)
     expect(getDouble(7, ctx)).toBe(14)
   })
+
+  // WHY: a value of one WebSocket message or workflow run must not reach another one
+  it('keeps what a child event computes in that child, and reuses what a parent computed', () => {
+    const who = key<string>('who')
+    const label = cachedBy((k: string, ctx) => `${k}:${ctx.has(who) ? ctx.get(who) : 'nobody'}`)
+    const parent = new EventContext({ logger })
+    const [alice, bob] = ['alice', 'bob'].map((name) => {
+      const child = new EventContext({ logger, parent })
+      child.setOwn(who, name)
+      return child
+    })
+
+    expect(label('early', parent)).toBe('early:nobody')
+    expect(label('x', alice)).toBe('x:alice')
+    expect(label('x', bob)).toBe('x:bob')
+    expect(label('x', parent)).toBe('x:nobody')
+    expect(label('early', alice)).toBe('early:nobody')
+    expect(label('x', alice)).toBe('x:alice')
+  })
 })

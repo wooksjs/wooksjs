@@ -24,7 +24,8 @@ export const wfShortcuts = {
 export interface TWooksWfOptions {
   onNotFound?: TWooksHandler
   logger?: TConsoleBase
-  eventOptions?: EventContextOptions
+  /** Options of every event context, for example a `parent` context. */
+  eventOptions?: Partial<EventContextOptions>
   router?: TWooksOptions['router']
   /**
    * When `true`, registering a `WF_STEP` id that is already registered throws
@@ -109,7 +110,7 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
     super(wooks, opts?.logger, opts?.router)
     this.logger = opts?.logger || this.getLogger(`${__DYE_CYAN_BRIGHT__}[wooks-wf]`)
     this.wf = new WooksWorkflow(this.wooks)
-    this.eventContextOptions = this.getEventContextOptions()
+    this.eventContextOptions = { ...this.getEventContextOptions(), ...opts?.eventOptions }
   }
 
   /** Attaches a spy function to observe workflow step execution. */

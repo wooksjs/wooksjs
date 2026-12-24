@@ -47,6 +47,6 @@ export function useRouteParams<
 export function useEventId(ctx?: EventContext): { getId: () => string } {
   const c = ctx ?? current()
   return {
-    getId: () => c.get(eventIdSlot),
+    getId: () => c.getOwn(eventIdSlot),
   }
 }

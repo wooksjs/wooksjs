@@ -47,6 +47,13 @@ describe('useRouteParams', () => {
 })
 
 describe('useEventId', () => {
+  it('is an ID of its own for each child event, whoever asks first', () => {
+    const parent = new EventContext({ logger })
+    const children = [0, 1].map(() => new EventContext({ logger, parent }))
+    const ids = [parent, ...children].map((ctx) => useEventId(ctx).getId())
+    expect(new Set(ids).size).toBe(3)
+  })
+
   it('returns a UUID via getId()', () => {
     createEventContext({ logger }, () => {
       const { getId } = useEventId()

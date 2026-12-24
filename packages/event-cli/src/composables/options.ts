@@ -37,11 +37,9 @@ export function useCliOption(name: string) {
     const options = useCliHelp().getEntry().options || []
     const opt = options.find((o) => o.keys.includes(name))
     if (opt) {
-      for (const key of opt.keys) {
-        if (useCliOptions()[key]) {
-          return useCliOptions()[key]
-        }
-      }
+      const values = opt.keys.map((key) => useCliOptions()[key]).filter((v) => v !== undefined)
+      // a flag declared as boolean is `false` under the keys that were not typed
+      return values.find(Boolean) ?? values[0]
     }
   } catch {
     //

@@ -11,7 +11,8 @@ const authTypeSlot = cached((ctx: EventContext) => {
   const authorization = ctx.get(httpKind.keys.req).headers.authorization
   if (authorization) {
     const space = authorization.indexOf(' ')
-    return authorization.slice(0, space)
+    // a bare token has no scheme
+    return space === -1 ? null : authorization.slice(0, space)
   }
   return null
 })

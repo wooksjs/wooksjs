@@ -94,10 +94,11 @@ export interface WsBroadcastTransport {
 // ── Options (SPEC §3.2) ──────────────────────────────────────────────
 
 export interface TWooksWsOptions {
-  /** Heartbeat ping interval in ms (default: 30000). Set 0 to disable. */
+  /**
+   * Heartbeat ping interval in ms (default: 30000). Set 0 to disable. A connection that has not
+   * answered by the next ping is closed.
+   */
   heartbeatInterval?: number
-  /** Heartbeat pong timeout in ms (default: 5000). Connection closed if pong not received. */
-  heartbeatTimeout?: number
   /** Custom message parser. Default: JSON.parse expecting WsClientMessage shape. */
   messageParser?: (raw: Buffer | string) => WsClientMessage
   /** Custom message serializer. Default: JSON.stringify. */

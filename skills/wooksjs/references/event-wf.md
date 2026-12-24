@@ -8,7 +8,7 @@ For outlets (HTTP/email delivery), see [wf-outlets.md](wf-outlets.md). For paren
 - [App Setup](#app-setup) — `createWfApp<T>`, `TWooksWfOptions`
 - [Starting and Resuming](#starting-and-resuming) — `start`, `resume`, `TFlowOutput`
 - [Defining Steps](#defining-steps) — `app.step`, function & string handlers
-- [String Handlers](#string-handlers) — sandbox restrictions
+- [String Handlers](#string-handlers) — what they can use, no untrusted text
 - [Parametric Steps](#parametric-steps) — named params, regex, wildcards, parametric flow IDs
 - [Defining Flows](#defining-flows) — `app.flow`, init function
 - [Schema Syntax](#schema-syntax) — items, conditions, loops, subflows
@@ -202,7 +202,7 @@ app.step('add/:n', {
 
 ## String Handlers
 
-JavaScript expressions evaluated in a restricted sandbox. Access `ctx` (context) and `input`:
+JavaScript expressions with access to `ctx` (context) and `input`:
 
 ```ts
 app.step('add', { input: 'number', handler: 'ctx.result += input' })
@@ -212,8 +212,9 @@ app.step('multiply', { handler: 'ctx.result *= 2' })
 
 Useful when workflow definitions are stored in a database -- serializable and loadable dynamically.
 
-**Sandbox restrictions:** No access to `require`, `import`, `process`, `fs`, `console`, or any
-Node.js globals. Scope contains only `ctx`, `input`, and `StepRetriableError` -- return
+**Not a security sandbox:** the text runs as JavaScript in your process and can escape its scope. Never build
+handlers, conditions or schemas from user input. By name the scope offers only `ctx`, `input`, and `StepRetriableError`
+(no `require`, `import`, `process`, `console`) -- return
 `new StepRetriableError(new Error(...))` to fail retriably (see [wf-advanced.md](wf-advanced.md#error-handling)).
 Use function handlers for anything needing Node.js APIs, imports, async operations, or composables.
 
@@ -606,7 +607,7 @@ output = await app.resume(output.state, { input: 'pro' })
 | 1   | Provide `<T>` to `createWfApp<T>()` and `ctx<T>()` for type safety. |
 | 2   | `start()` / `resume()` return Promises — `await` them. |
 | 3   | Composables must be called inside a step handler (or flow `init`, which runs in context). |
-| 4   | String handlers are sandboxed: scope is only `ctx`, `input`, and `StepRetriableError`. No `require`/`import`/`process`/`console`/Node globals. Use function handlers for anything non-trivial. |
+| 4   | String handlers see only `ctx`, `input`, and `StepRetriableError` by name (no `require`/`import`/`process`/`console`), but this is no security sandbox: never from user input. Use function handlers for anything non-trivial. |
 | 5   | Step IDs are router paths: `'process/items'` is two segments. Use `'process-items'` for flat IDs. |
 | 6   | Step IDs must be unique: re-registering an id is **first-win** (later handler ignored) + a `logger.warn`. Set `strictStepIds: true` to throw instead. |
 | 7   | Flow ids throw on duplicate within the same app instance; across apps sharing a router they are first-win like step ids. |

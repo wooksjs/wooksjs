@@ -5,7 +5,7 @@ This guide walks you through building a complete workflow from scratch.
 ## Installation
 
 ```bash
-npm install wooks @wooksjs/event-wf
+npm install wooks @wooksjs/event-core @wooksjs/event-wf @wooksjs/event-http @wooksjs/http-body
 ```
 
 ## Step 1: Create the App
