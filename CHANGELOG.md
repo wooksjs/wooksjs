@@ -1,3 +1,9 @@
+## [0.8.18](https://github.com/wooksjs/wooksjs/compare/v0.8.17...v0.8.18) (2026-12-24)
+
+
+### Features
+
+* **http:** streamed uploads: useBody().file() and parts(), useRequest().bodyStream() ([5af577d](https://github.com/wooksjs/wooksjs/commit/5af577d32cbac13e4c685399e3a57104289818d1))
 ## [0.8.17](https://github.com/wooksjs/wooksjs/compare/v0.8.16...v0.8.17) (2026-12-24)
 
 
