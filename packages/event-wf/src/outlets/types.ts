@@ -123,7 +123,7 @@ export interface WfOutletTriggerConfig {
    * for decisions: every spelling that runs a flow resolves to it. Without
    * access lists, `flowId` is the resolver's answer: with a
    * non-deterministic `onNotFound` the flow that runs may differ.
-   * Default: `() => ({})` (empty context).
+   * May be async. Default: `() => ({})` (empty context).
    */
   initialContext?: (
     body: Record<string, unknown> | undefined,

@@ -99,7 +99,9 @@ export async function handleWfOutletRequest(
   const { parseBody } = useBody()
   const { params } = useUrlParams()
   const { getCookie } = useCookies()
-  const body = await parseBody<Record<string, unknown>>().catch(() => undefined)
+  // A body that cannot be read (too large, broken) is an error of the request: without it a run
+  // with its token in a cookie would go on without the input.
+  const body = await parseBody<Record<string, unknown>>()
   const queryParams = params()
 
   // Body values are untrusted JSON — they may be arrays/objects, not strings.
@@ -244,7 +246,9 @@ async function runTrigger(
       resolvedId = judged.resolvedId
     }
     const defaultName = defaultStrategy(stateConfig, wfid, flowId)
-    const initialContext = config.initialContext ? config.initialContext(body, wfid, flowId) : {}
+    const initialContext = config.initialContext
+      ? await config.initialContext(body, wfid, flowId)
+      : {}
     const output = await deps.start(wfid, initialContext, {
       input,
       eventContext: ctx,

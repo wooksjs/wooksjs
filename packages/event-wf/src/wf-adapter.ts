@@ -390,6 +390,12 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
       const result = await this.runFlow<I>(schemaId, inputContext, indexes, opts, resumeOf).finally(
         () => this.endRun(cleanup),
       )
+      const wrapped = (result.inputRequired as { inputRequired?: { outlet?: unknown } } | undefined)
+        ?.inputRequired
+      if (wrapped?.outlet !== undefined) {
+        // `outletHttp(…)` given whole to a `StepRetriableError`
+        result.inputRequired = wrapped as IR
+      }
       if (result.inputRequired && typeof result.inputRequired === 'object') {
         // Augment inputRequired with this run's own post-swap strategy name and renewal request,
         // so callers (trigger / offline driver) read them from the output. Both go on a copy: a
