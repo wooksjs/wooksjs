@@ -31,7 +31,7 @@ const { stat, readdir } = fsPromises
 const BYTE_HEADERS = new Set(['content-length', 'content-range', 'transfer-encoding'])
 
 /** Options for configuring static file serving behavior. */
-interface TServeFileOptions {
+export interface TServeFileOptions {
   /**
    * Additional response headers to set (any casing; they replace the computed ones, e.g.
    * Content-Type) — except Content-Length, Content-Range and Transfer-Encoding, which describe

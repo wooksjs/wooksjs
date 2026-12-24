@@ -1005,6 +1005,36 @@ export class HttpResponse {
     return prerendered
   }
 
+  /**
+   * Sends status and headers. A framework in front may have set headers on the raw response:
+   * ours replace them by name, except for the two that hold a list, where both sides count.
+   */
+  private writeHead(): ServerResponse {
+    const headers = this._headers
+    if (headers.vary !== undefined) {
+      const theirs = this._res.getHeader('vary')
+      if (theirs !== undefined) {
+        for (const token of String(theirs).split(',')) {
+          if (token.trim()) {
+            this.addVary(token.trim())
+          }
+        }
+      }
+    }
+    if (headers['set-cookie'] !== undefined) {
+      const theirs = this._res.getHeader('set-cookie')
+      if (theirs !== undefined) {
+        // ours come last: of two cookies with one name, the browser keeps the last
+        const ours = [headers['set-cookie']].flat()
+        headers['set-cookie'] = [theirs as string | string[]]
+          .flat()
+          .filter((cookie) => !ours.includes(cookie))
+          .concat(ours)
+      }
+    }
+    return this._res.writeHead(this._status, headers)
+  }
+
   private autoStatus(hasBody: boolean): void {
     if (this._status) {
       return
@@ -1020,7 +1050,7 @@ export class HttpResponse {
     }
     this.autoStatus(true)
     const notModified = this.applyConditional()
-    this._res.writeHead(this._status, this._headers)
+    this.writeHead()
     if (method === 'HEAD' || notModified) {
       discardBody(source)
       this._res.end()
@@ -1067,7 +1097,7 @@ export class HttpResponse {
     this.mergeFetchResponseHeaders(fetchResponse)
     const notModified = this.applyConditional()
 
-    this._res.writeHead(this._status, this._headers)
+    this.writeHead()
 
     if (method === 'HEAD' || notModified || !fetchResponse.body) {
       discardBody(fetchResponse)
@@ -1100,7 +1130,7 @@ export class HttpResponse {
         // a 304 carries the validators the 200 it confirms would carry (RFC 9110 §15.4.5)
         this.weakenEtag()
       }
-      this._res.writeHead(this._status, this._headers).end()
+      this.writeHead().end()
       return
     }
     if (encoding && compression) {
@@ -1109,7 +1139,7 @@ export class HttpResponse {
         // so none is sent (never the identity length next to an encoding)
         this.markEncoded(encoding)
         delete this._headers['content-length']
-        this._res.writeHead(this._status, this._headers).end()
+        this.writeHead().end()
         return
       }
       return this.sendCompressed(body, size, encoding, compression, prerendered)
@@ -1119,7 +1149,7 @@ export class HttpResponse {
     }
     this.dropBodilessLength()
 
-    this._res.writeHead(this._status, this._headers).end(method === 'HEAD' ? '' : body)
+    this.writeHead().end(method === 'HEAD' ? '' : body)
   }
 
   /**
@@ -1249,7 +1279,7 @@ export class HttpResponse {
       this.markEncoded(encoding)
     }
     this.setContentLength(length)
-    this._res.writeHead(this._status, this._headers).end(body)
+    this.writeHead().end(body)
   }
 }
 
