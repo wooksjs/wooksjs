@@ -45,7 +45,7 @@ const SOURCES: Record<string, { path: string; status: number; message: string }>
   thrown: { path: '/thrown', status: 409, message: 'taken' },
   returned: { path: '/returned', status: 403, message: 'nope' },
   'router 404': { path: '/missing', status: 404, message: '' },
-  'plain Error': { path: '/plain', status: 500, message: 'internal' },
+  'plain Error': { path: '/plain', status: 500, message: 'Internal Server Error' },
 }
 const ACCEPTS = ['application/json', 'text/html', 'text/plain']
 

@@ -54,6 +54,62 @@ describe('HttpError body', () => {
   })
 })
 
+describe('the text of an unexpected error', () => {
+  const secret = new Error('SELECT * FROM users failed')
+  const routes: Array<[string, () => unknown]> = [
+    [
+      '/thrown',
+      () => {
+        throw secret
+      },
+    ],
+    [
+      '/rejected',
+      async () => {
+        throw secret
+      },
+    ],
+    ['/returned', () => secret],
+    ['/resolved', async () => secret],
+  ]
+
+  it.each(routes)('is logged once and not sent: %s', async (path, handler) => {
+    const logger = { ...quiet, error: vi.fn() }
+    const app = createHttpApp({ logger }, new Wooks())
+    app.get(path, handler as never)
+    for (const accept of ['application/json', 'text/html', 'text/plain']) {
+      const res = (await app.request(path, { headers: { accept } }))!
+      expect(res.status).toBe(500)
+      const text = await res.text()
+      expect(text).toContain('Internal Server Error')
+      expect(text).not.toContain('SELECT')
+    }
+    expect(logger.error).toHaveBeenCalledTimes(3)
+    expect(logger.error).toHaveBeenLastCalledWith(expect.stringContaining(path), secret)
+  })
+
+  it.each(routes)('is sent with exposeErrors: %s', async (path, handler) => {
+    const app = createHttpApp({ logger: quiet, exposeErrors: true }, new Wooks())
+    app.get(path, handler as never)
+    const res = (await app.request(path, { headers: { accept: 'application/json' } }))!
+    expect(await res.json()).toEqual({
+      statusCode: 500,
+      error: 'Internal Server Error',
+      message: secret.message,
+    })
+  })
+
+  it('a thrown value that is no Error is a 500 too', async () => {
+    const app = createHttpApp({ logger: quiet }, new Wooks())
+    app.get('/x', () => {
+      throw 'secret text'
+    })
+    const res = (await app.request('/x'))!
+    expect(res.status).toBe(500)
+    expect(await res.text()).not.toContain('secret text')
+  })
+})
+
 describe('transformErrorBody', () => {
   const seen: Array<{ body: TWooksErrorBodyExt; error: unknown }> = []
   let app: WooksHttp
@@ -122,10 +178,11 @@ describe('transformErrorBody', () => {
     expect(JSON.parse(r.text).message).toBe('[ru] Forbidden here')
   })
 
-  it('transforms a non-HttpError (sent as 500)', async () => {
+  it('transforms a non-HttpError (sent as 500), which the hook reaches as the cause', async () => {
     const r = await get('/plain')
     expect(r.status).toBe(500)
-    expect(JSON.parse(r.text).message).toBe('[ru] internal detail')
+    expect(JSON.parse(r.text).message).toBe('[ru] Internal Server Error')
+    expect((seen.at(-1)!.error as Error).cause).toMatchObject({ message: 'internal detail' })
   })
 
   it("transforms the router's own 404", async () => {

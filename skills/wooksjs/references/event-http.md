@@ -44,6 +44,7 @@ app.listen(3000)
 | `trustProxy`     | `false \| number \| string \| string[] \| { addresses, hops } \| (addr, hop) => boolean` (string = comma list) | Proxies to trust for `getIp()`/`protocol()`/`host()` (default `false`) — see [http-request.md](http-request.md#proxy-trust) |
 | `proxyHeaders`   | `'x-forwarded' \| 'forwarded'`       | Forwarding header family the trusted proxies write (default `'x-forwarded'`) |
 | `transformErrorBody` | `(body, error, ctx) => body`      | Maps every rendered error body (translation, field stripping) — see [http-response.md](http-response.md#httperror-and-error-rendering) |
+| `exposeErrors` | `boolean` (default `false`) | Sends the text of unexpected errors (not `HttpError`) to the client instead of `Internal Server Error` |
 | `resolveLocale`  | `() => string \| undefined`          | Lazy per-request locale policy behind `useLocale().get()` — see [http-request.md](http-request.md#useacceptlanguagectx) |
 
 ---

@@ -166,7 +166,7 @@ describe('Wooks E2E', () => {
   it('must catch error', async () => {
     accept = 'application/json'
     expect(await getBody('error')).toEqual(
-      '{"statusCode":500,"message":"test error","error":"Internal Server Error"}',
+      '{"statusCode":500,"message":"Internal Server Error","error":"Internal Server Error"}',
     )
   })
 

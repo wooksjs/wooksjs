@@ -3,7 +3,7 @@ import SectionHead from './SectionHead.vue'
 
 /** The strongest of each kind, and the page that leads to the rest. */
 type Link = [text: string, href: string]
-const GROUPS: Array<[title: string, all: string, links: Link[], note?: string]> = [
+const GROUPS: Array<[title: string, all: string, links: Link[]]> = [
     [
         'HTTP',
         '/webapp/',
@@ -24,7 +24,6 @@ const GROUPS: Array<[title: string, all: string, links: Link[], note?: string]> 
             ['A client that reconnects', '/wsapp/client#reconnection'],
             ['Test helpers', '/wsapp/testing'],
         ],
-        'experimental',
     ],
     [
         'CLI',
@@ -63,9 +62,9 @@ const GROUPS: Array<[title: string, all: string, links: Link[], note?: string]> 
         <div class="inner">
             <SectionHead title="What else you get." />
             <div class="groups show">
-                <div v-for="[title, all, links, note] in GROUPS" :key="title">
+                <div v-for="[title, all, links] in GROUPS" :key="title">
                     <h3>
-                        {{ title }}<small v-if="note">{{ note }}</small>
+                        {{ title }}
                     </h3>
                     <ul>
                         <li v-for="[text, href] in links" :key="text">

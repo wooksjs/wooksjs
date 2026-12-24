@@ -115,6 +115,13 @@ export interface TWooksHttpOptions {
    */
   transformErrorBody?: TTransformErrorBody
   /**
+   * Sends the message of unexpected errors (anything thrown that is not an `HttpError`) to the
+   * client. Off by default: such an error answers `500` with the text `Internal Server Error`,
+   * because its own message may tell internals, and is written to the log in full.
+   * @default false
+   */
+  exposeErrors?: boolean
+  /**
    * Your locale policy, as a function: it runs lazily, on the first `useLocale().get()` of a
    * request (and its child events, e.g. a workflow it starts), at most once per request.
    * Typically a `?lang` query or a cookie first, then `useAcceptLanguage().negotiate(...)`
@@ -369,8 +376,10 @@ export class WooksHttp extends WooksAdapterBase {
     }
 
     if (data instanceof Error) {
-      const httpError = data instanceof HttpError ? data : new HttpError(500, data.message)
-      return response.sendError(httpError, ctx)
+      if (!(data instanceof HttpError)) {
+        this.logUncaught(data, ctx)
+      }
+      return response.sendError(this.toHttpError(data), ctx)
     }
 
     if (data !== response) {
@@ -389,11 +398,37 @@ export class WooksHttp extends WooksAdapterBase {
     response: HttpResponse,
     ctx: EventContext,
   ): void | Promise<void> {
+    if (response.responded) {
+      return
+    }
     try {
-      return this.respond(error, response, ctx)
+      return response.sendError(this.toHttpError(error), ctx)
     } catch (sendError) {
       response.sendFailure(sendError)
     }
+  }
+
+  /**
+   * An unexpected error answers 500 with a neutral text: its own may tell internals (a query, a
+   * path). It is logged, and stays reachable as `cause` in `transformErrorBody`.
+   */
+  private toHttpError(error: unknown): HttpError {
+    if (error instanceof HttpError) {
+      return error
+    }
+    const httpError = new HttpError(
+      500,
+      this.opts?.exposeErrors && error instanceof Error ? error.message : 'Internal Server Error',
+    )
+    httpError.cause = error
+    return httpError
+  }
+
+  private logUncaught(error: unknown, ctx: EventContext): void {
+    this.logger.error(
+      `Uncaught route handler exception: ${requestLabel(ctx.get(httpKind.keys.req))}`,
+      error,
+    )
   }
 
   /**
@@ -579,10 +614,7 @@ export class WooksHttp extends WooksAdapterBase {
         return
       } catch (error) {
         if (!(error instanceof HttpError)) {
-          this.logger.error(
-            `Uncaught route handler exception: ${requestLabel(ctx.get(httpKind.keys.req))}`,
-            error,
-          )
+          this.logUncaught(error, ctx)
         }
         if (isLastHandler) {
           this.respondError(error, response, ctx)
@@ -611,10 +643,7 @@ export class WooksHttp extends WooksAdapterBase {
         return result
       } catch (error) {
         if (!(error instanceof HttpError)) {
-          this.logger.error(
-            `Uncaught route handler exception: ${requestLabel(ctx.get(httpKind.keys.req))}`,
-            error,
-          )
+          this.logUncaught(error, ctx)
         }
         if (i === handlers.length - 1) {
           const sent = this.respondError(error, response, ctx)

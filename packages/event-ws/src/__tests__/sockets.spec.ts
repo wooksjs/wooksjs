@@ -710,10 +710,19 @@ describe.each<Mode>(['standalone', 'integrated'])('WS over a real socket, %s', (
       expect((await connect()).socket.readyState).toBe(WebSocket.OPEN)
     })
 
+    it('hides and logs the text of an unexpected error in onConnect', async () => {
+      const secret = new Error('no such table: users')
+      const { connect, logger } = await serve(mode, (ws) => {
+        ws.onConnect(() => Promise.reject(secret))
+      })
+      expect(await (await connect()).closed).toEqual({ code: 1011, reason: 'Internal Error' })
+      expect(logger.error).toHaveBeenCalledWith('Uncaught WS handler error:', secret)
+    })
+
     it.each(['sync', 'async'])('cuts a long close reason at a character (%s)', async (kind) => {
       const { connect } = await serve(mode, (ws) => {
         ws.onConnect(() => {
-          const error = new Error(`x${'я'.repeat(100)}`)
+          const error = new WsError(409, `x${'я'.repeat(100)}`)
           if (kind === 'async') {
             return Promise.reject(error)
           }

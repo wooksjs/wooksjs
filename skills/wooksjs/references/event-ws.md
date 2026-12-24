@@ -491,7 +491,7 @@ runInCtx(() => {
 | 7  | `useWsConnection().send()` silently drops when `ws.readyState !== 1`. |
 | 8  | HTTP-integrated mode: connection context's parent is HTTP context, so HTTP composables (headers/cookies) work in WS handlers — by design. |
 | 9  | `onConnect`/`onDisconnect` each hold exactly ONE handler — a second registration silently replaces the first. |
-| 10 | `WsError` in `onConnect`: 401/403 → WS close code 1008; others → 1011. |
+| 10 | `WsError` in `onConnect`: 401/403 → WS close code 1008; others → 1011, reason = its message. Any other error: 1011 `Internal Error`, logged. |
 | 11 | A message exceeding `maxMessageSize` (default 1MB) closes the connection with 1009. Invalid JSON, or a non-string `event`/`path`, is silently dropped (no error reply). |
 | 12 | Heartbeat runs only in standalone `listen()` mode — it is NOT started in HTTP-integrated mode (`createWsApp(http)` + `http.upgrade`); stale connections are not pinged/closed there. |
 | 13 | Heartbeat interval defaults to 30s; set to 0 to disable. `heartbeatTimeout` has no effect — dead connections are closed (1001 "Heartbeat timeout") on the next interval tick. |

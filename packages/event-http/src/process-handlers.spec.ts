@@ -65,7 +65,7 @@ describe('async handler results', () => {
       name: 'a rejected Error with 500 and logs it',
       error: new Error('boom'),
       status: 500,
-      payload: { statusCode: 500, message: 'boom' },
+      payload: { statusCode: 500, message: 'Internal Server Error' },
       logged: true,
     },
   ])('responds to $name and settles with the same error', async (c) => {
@@ -80,7 +80,10 @@ describe('async handler results', () => {
     expect(result).toBe(c.error)
     if (c.logged) {
       expect(logger.error).toHaveBeenCalledTimes(1)
-      expect(logger.error).toHaveBeenCalledWith('Uncaught route handler exception: GET /fail', c.error)
+      expect(logger.error).toHaveBeenCalledWith(
+        'Uncaught route handler exception: GET /fail',
+        c.error,
+      )
     } else {
       expect(logger.error).not.toHaveBeenCalled()
     }
@@ -104,7 +107,10 @@ describe('async handler results', () => {
     const { result } = await run(app, '/bad-body')
     expect(result).toBeInstanceOf(Error)
     expect((result as Error).message).toBe('Unsupported body format "symbol"')
-    expect(logger.error).toHaveBeenCalledWith('Uncaught route handler exception: GET /bad-body', result)
+    expect(logger.error).toHaveBeenCalledWith(
+      'Uncaught route handler exception: GET /bad-body',
+      result,
+    )
   })
 })
 

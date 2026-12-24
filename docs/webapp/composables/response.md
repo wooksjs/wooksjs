@@ -404,7 +404,11 @@ Every response that goes through the error path — thrown or returned errors, t
 
 The hook must be synchronous and return a plain object with a numeric `statusCode` and a string `message`. Anything else (`undefined`, a Promise, an array, a wrong field type) is logged and the original body is sent. If the hook throws, the same happens. The status never changes: it is the error's own, whatever `statusCode` the hook returns. An error response always goes out; even a custom `renderError` that throws falls back to a plain JSON body.
 
-Any other thrown error is converted to `HttpError(500)` with the error's message.
+#### Unexpected errors
+
+Any other error answers `500` with the text `Internal Server Error`. Its own text stays on the server, because it may tell internals such as a query or a file path. The log has the full error, and `transformErrorBody` finds it in `error.cause`.
+
+To send the text to the client, for example in an internal tool, set `createHttpApp({ exposeErrors: true })`. To tell the client what went wrong in one case, throw an `HttpError` with a message meant for the client.
 
 A response that cannot be sent is a `500` as well: a body that does not serialize (a `BigInt`, a circular object), or an invalid header value or cookie name. Header values must be Latin-1, so encode user input before you put it in a header (`encodeURIComponent()`, or `filename*=UTF-8''…` in `Content-Disposition`). When the invalid header or cookie would spoil the error response too, the client gets a plain JSON `500` without any of the headers and cookies you set. If the headers were already sent, the connection is closed. The cause is logged.
 

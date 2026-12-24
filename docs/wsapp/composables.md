@@ -1,9 +1,5 @@
 # WebSocket Composables
 
-::: warning Experimental
-This package is in an experimental phase. The API may change without following semver until it reaches a stable release.
-:::
-
 Composables for working with WebSocket connections, messages, rooms, and server state. Most composables follow the Wooks `defineWook` pattern — results are cached per context and resolved lazily; `useWsServer()` is a plain function.
 
 [[toc]]
@@ -238,7 +234,7 @@ ws.onMessage('join', '/chat/:room', () => {
 |---------|---------|
 | `onMessage` with `id` | Sends `{ id, error: { code, message } }` |
 | `onMessage` without `id` | Nothing sent; `WsError` is silently swallowed (only non-`WsError` exceptions are logged) |
-| `onConnect` | Rejects the connection (close code 1008 for 401/403, 1011 for others) |
+| `onConnect` | Rejects the connection (close code 1008 for 401/403, 1011 for others; the text of an error that is not a `WsError` is logged, not sent) |
 
 ## Connection Lifecycle
 

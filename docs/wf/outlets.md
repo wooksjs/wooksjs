@@ -538,6 +538,7 @@ A step that throws a [`StepRetriableError`](/wf/steps#handling-retriable-errors)
 { "error": "bank is down", "errorList": ["try later"], "wfs": "…" }
 ```
 
+- `error` is the text of the error you wrapped, so wrap one whose text the client may read.
 - A request with that token runs the failed step again. The steps before it do not run again.
 - The HTTP status is that of a normal answer, so a client checks `error`.
 - `beforePersist` is called with `pause.outlet` set to `'error'`; `renderEnvelope` is not called.

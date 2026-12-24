@@ -348,8 +348,12 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
 
   private rejectConnection(connection: WsConnection, error: unknown): void {
     const code = error instanceof WsError ? error.code : 500
-    const message = error instanceof Error ? error.message : 'Connection rejected'
-    this.logger.debug(`WS rejected: ${message}`)
+    const message = error instanceof WsError ? error.message : 'Internal Error'
+    if (error instanceof WsError) {
+      this.logger.debug(`WS rejected: ${message}`)
+    } else {
+      this.logger.error('Uncaught WS handler error:', error)
+    }
     const wsCloseCode = code === 401 || code === 403 ? 1008 : 1011
     this.endConnection(connection)
     connection.close(wsCloseCode, message)

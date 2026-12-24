@@ -26,7 +26,7 @@ const ANSWERS = [
         <div class="inner">
             <SectionHead
                 title="Not only for HTTP."
-                line="Write a function once and use it for an HTTP route, a WebSocket message (experimental), a CLI command or a workflow step."
+                line="Write a function once and use it for an HTTP route, a WebSocket message, a CLI command or a workflow step."
                 more="/wooks/"
                 about="the kinds of events"
             />
