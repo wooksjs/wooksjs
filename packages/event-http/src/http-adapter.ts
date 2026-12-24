@@ -496,6 +496,13 @@ export class WooksHttp extends WooksAdapterBase {
       .some((route) => (route.method as string) === 'UPGRADE')
   }
 
+  /** A refusal by an `HttpError` is no failure: logging it would let any client fill the log. */
+  private logUpgradeError(ctx: EventContext, error: unknown): void {
+    if (!(error instanceof HttpError)) {
+      this.logger.error(`Upgrade handler error: ${requestLabel(ctx.get(httpKind.keys.req))}`, error)
+    }
+  }
+
   protected processUpgradeHandlers(
     handlers: TWooksHandler[],
     ctx: EventContext,
@@ -512,10 +519,7 @@ export class WooksHttp extends WooksAdapterBase {
           typeof (result as Promise<unknown>).then === 'function'
         ) {
           ;(result as Promise<unknown>).catch((error) => {
-            this.logger.error(
-              `Upgrade handler error: ${requestLabel(ctx.get(httpKind.keys.req))}`,
-              error,
-            )
+            this.logUpgradeError(ctx, error)
             socket.destroy()
           })
           return
@@ -523,12 +527,7 @@ export class WooksHttp extends WooksAdapterBase {
         // Sync handler succeeded — upgrade is handled by ws.upgrade() side-effect
         return
       } catch (error) {
-        if (!(error instanceof HttpError)) {
-          this.logger.error(
-            `Upgrade handler error: ${requestLabel(ctx.get(httpKind.keys.req))}`,
-            error,
-          )
-        }
+        this.logUpgradeError(ctx, error)
         if (isLastHandler) {
           socket.destroy()
           return

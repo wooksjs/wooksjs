@@ -181,11 +181,13 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
   }
 
   /**
-   * Stop the server and clean up. Clients that have not closed after 2 seconds are dropped, so
-   * that a silent one does not keep the HTTP server from stopping.
+   * Stop the server and clean up: also the HTTP server that `listen()` made, not one of
+   * `event-http`. Clients that have not closed after 2 seconds are dropped, so that a silent one
+   * does not keep the HTTP server from stopping.
    */
   close(): void {
     this.stopHeartbeat()
+    this.server?.close()
     this.wsServer.close()
     for (const conn of this.sockets) {
       if (conn.phase === 'connecting') {

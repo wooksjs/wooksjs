@@ -163,6 +163,11 @@ describe('resume dispatch is by registered id only', () => {
     expect(seen).toEqual(['init-v1', 'init-v1'])
   })
 
+  it('an onNotFound that names no flow leaves the workflow unknown', async () => {
+    const app = createWfApp({ onNotFound: () => undefined })
+    await expect(app.start('nope', {})).rejects.toThrow('Unknown schemaId: nope')
+  })
+
   it('never resumes via onNotFound or a routed look-alike', async () => {
     const ran: string[] = []
     const app = createWfApp({ onNotFound: () => ({ id: 'admin' }), router: { ignoreCase: true } })

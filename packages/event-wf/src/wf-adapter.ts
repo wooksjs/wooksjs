@@ -474,10 +474,11 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
         ctx.set(wfKind.keys.input, undefined)
       }
     }
-    const { id, init } = (await handler()) as {
-      init?: () => void | Promise<void>
-      id: string
+    const flow = (await handler()) as { init?: () => void | Promise<void>; id?: string } | undefined
+    if (!flow?.id) {
+      throw new Error(`Unknown schemaId: ${schemaId}`)
     }
+    const { id, init } = flow
     if (opts?.expectSchemaId !== undefined && id !== opts.expectSchemaId) {
       throw new Error(
         `Workflow '${schemaId}' resolved to '${id}', expected '${opts.expectSchemaId}' — not started.`,

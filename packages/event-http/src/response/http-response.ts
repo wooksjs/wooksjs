@@ -476,7 +476,7 @@ export class HttpResponse {
         discardBody(body)
         return respond(null)
       }
-      return respond(Readable.toWeb(body) as ReadableStream)
+      return respond(Readable.toWeb(asBytes(body)) as ReadableStream)
     }
 
     // Fetch Response passthrough
@@ -1310,6 +1310,19 @@ function discardBody(body: unknown): void {
   ) {
     ignoreRejection(body.body.cancel())
   }
+}
+
+/** The stream itself, or its text as UTF-8 bytes: a web `Response` takes nothing but bytes. */
+function asBytes(body: Readable): Readable {
+  if (!body.readableObjectMode && !body.readableEncoding) {
+    return body
+  }
+  const encode = async function* () {
+    for await (const chunk of body) {
+      yield typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+    }
+  }
+  return Readable.from(encode(), { objectMode: false })
 }
 
 /** `Set-Cookie` values `added` after the `existing` ones (`undefined` = none yet). */

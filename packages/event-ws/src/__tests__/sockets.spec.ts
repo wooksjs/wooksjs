@@ -104,6 +104,20 @@ async function serve(
   return { ws, wooks, logger, port, connect }
 }
 
+it('close() ends the server of listen(), not one of the HTTP adapter', async () => {
+  const alone = await serve('standalone', () => {})
+  const withHttp = await serve('integrated', () => {})
+  alone.ws.close()
+  withHttp.ws.close()
+  const status = (port: number) =>
+    fetch(`http://127.0.0.1:${port}/none`, { signal: AbortSignal.timeout(500) }).then(
+      (res) => res.status,
+      (error) => error.cause?.code,
+    )
+  expect(await status(alone.port)).toBe('ECONNREFUSED')
+  expect(await status(withHttp.port)).toBe(404)
+})
+
 const UPGRADE = [
   'GET /ws/acme HTTP/1.1',
   'Host: x',

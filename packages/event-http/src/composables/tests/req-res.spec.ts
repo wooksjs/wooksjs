@@ -46,6 +46,12 @@ describe('compasble/req-res', () => {
     })
   })
 
+  it('getIpList().forwarded is empty without an X-Forwarded-For header', () => {
+    prepareTestHttpContext({ url })(() => {
+      expect(useRequest().getIpList().forwarded).toEqual([])
+    })
+  })
+
   it('deprecated getIp({ trustProxy: false }) returns the socket peer normalised, like getIp()', () => {
     runInContext(() => {
       const { raw, getIp } = useRequest()

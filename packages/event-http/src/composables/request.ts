@@ -537,7 +537,10 @@ const ipListSlot = cached((ctx: EventContext) => {
   const req = ctx.get(httpKind.keys.req)
   return {
     remoteIp: req.socket.remoteAddress || req.connection.remoteAddress || '',
-    forwarded: ((req.headers[xForwardedFor] as string) || '').split(',').map((s) => s.trim()),
+    forwarded: ((req.headers[xForwardedFor] as string) || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
   }
 })
 

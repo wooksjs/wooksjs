@@ -168,7 +168,7 @@ Called by the HTTP adapter when the app has NO UPGRADE route at all: then every 
 
 ### `ws.listen(port, hostname?)` / `ws.close()` / `ws.getServer()`
 
-`listen` starts a standalone server (without `event-http`), returns `Promise<void>`, starts heartbeat automatically. `close` stops the heartbeat, closes the WS server and all connections, also those whose `onConnect` is still pending (code 1001 "Server shutting down"; clients that have not answered after 2 s are dropped via `WsSocket.terminate`, if the socket has it); it does NOT close the `http.Server` created by `listen()` — call `ws.getServer()?.close()` to release the port. `getServer` returns the underlying `http.Server` (standalone mode) or `undefined`.
+`listen` starts a standalone server (without `event-http`), returns `Promise<void>`, starts heartbeat automatically. `close` stops the heartbeat, closes the WS server and all connections, also those whose `onConnect` is still pending (code 1001 "Server shutting down"; clients that have not answered after 2 s are dropped via `WsSocket.terminate`, if the socket has it); it also stops the `http.Server` created by `listen()`, not one of `event-http` (use `http.close()`). `getServer` returns the underlying `http.Server` (standalone mode) or `undefined`.
 
 ---
 
@@ -495,7 +495,7 @@ runInCtx(() => {
 | 11 | A message exceeding `maxMessageSize` (default 1MB) closes the connection with 1009. Invalid JSON, or a non-string `event`/`path`, is silently dropped (no error reply). |
 | 12 | Heartbeat runs only in standalone `listen()` mode — it is NOT started in HTTP-integrated mode (`createWsApp(http)` + `http.upgrade`); stale connections are not pinged/closed there. |
 | 13 | Heartbeat interval defaults to 30s; set to 0 to disable. `heartbeatTimeout` has no effect — dead connections are closed (1001 "Heartbeat timeout") on the next interval tick. |
-| 14 | `ws.close()` does NOT close the `http.Server` created by `listen()` — call `ws.getServer()?.close()` to release the port. |
+| 14 | `ws.close()` stops the `http.Server` created by `listen()`; in HTTP-integrated mode the server stays up until `http.close()`. |
 | 15 | Transport channel format: `ws:room:{roomName}`. `excludeId` is per-connection — same user on multiple sockets will still get the broadcast on other sockets. |
 | 16 | Empty rooms auto-cleaned; `leaveAll` on disconnect is automatic. |
 | 17 | The `ws` package is a peer dependency — install explicitly. |

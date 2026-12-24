@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Wooks } from 'wooks'
 
 import { listenLocal, rawRequest } from '../../../test-utils/raw-http'
+import { HttpError } from './errors'
 import { createHttpApp } from './http-adapter'
 
 // WHY: a query string can carry secrets (an invite token, a `?token=` of a WebSocket upgrade),
@@ -56,4 +57,29 @@ describe('messages about a failed request name the method and the path, not the 
     expect(lines).toContain(expected)
     expect(lines.join('\n')).not.toContain('secret-token')
   })
+})
+
+it('an upgrade refused with an HttpError is not logged as a failure', async () => {
+  app = createHttpApp({ logger: logger as never }, new Wooks())
+  const refuse = () => {
+    throw new HttpError(401)
+  }
+  app.ws({
+    reqKey: key<IncomingMessage>('test.req'),
+    headKey: key<Buffer>('test.head'),
+    socketKey: key<Duplex>('test.socket'),
+    handleUpgrade: vi.fn(),
+  } as never)
+  app.upgrade('/sync', refuse)
+  app.upgrade('/async', async () => refuse())
+  app.upgrade('/broken', async () => boom())
+  const port = await listenLocal(app)
+  for (const path of ['/sync', '/async', '/broken']) {
+    await rawRequest(port, 'GET', path, { Connection: 'Upgrade', Upgrade: 'websocket' }).catch(
+      () => {},
+    )
+  }
+  expect(lines.filter((line) => line.includes('Upgrade handler'))).toEqual([
+    'Upgrade handler error: GET /broken',
+  ])
 })

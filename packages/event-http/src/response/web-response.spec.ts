@@ -53,6 +53,43 @@ describe('in-process HEAD releases the body it does not send', () => {
   })
 })
 
+describe('in-process streams of strings', () => {
+  it.each([
+    ['an object stream', () => Readable.from(['hé', 'llo'])],
+    ['a stream with an encoding', () => Readable.from([Buffer.from('héllo')]).setEncoding('utf8')],
+  ])('sends %s as UTF-8 bytes', async (_name, make) => {
+    const app = createHttpApp(undefined, new Wooks())
+    app.get('/s', make)
+    const res = (await app.request('/s'))!
+    expect(await res.text()).toBe('héllo')
+  })
+
+  it('cancelling the answer destroys the stream', async () => {
+    const app = createHttpApp(undefined, new Wooks())
+    const source = Readable.from(['a', 'b', 'c'])
+    app.get('/s', () => source)
+    const reader = (await app.request('/s'))!.body!.getReader()
+    await reader.read()
+    await reader.cancel()
+    await tick()
+    expect(source.destroyed).toBe(true)
+  })
+
+  it('an error of the stream reaches the reader', async () => {
+    const app = createHttpApp(undefined, new Wooks())
+    app.get('/s', () =>
+      Readable.from(
+        (async function* () {
+          yield 'a'
+          throw new Error('disk gone')
+        })(),
+      ),
+    )
+    const res = (await app.request('/s'))!
+    await expect(res.text()).rejects.toThrow('disk gone')
+  })
+})
+
 describe('in-process Uint8Array bodies send exactly their bytes', () => {
   const BODIES: Record<string, () => Uint8Array> = {
     'pooled Buffer': () => Buffer.from('hello'),
