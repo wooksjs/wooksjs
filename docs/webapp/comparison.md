@@ -4,14 +4,15 @@ A concrete look at how Wooks HTTP differs from Express, Fastify, and h3. Wooks a
 
 ## Request Lifecycle
 
-**Express / Fastify:** Middleware runs before your handler. Body parsing, cookie parsing, auth checks — they execute on every request that matches their mount path, whether the handler needs the result or not. By the time your route function runs, work has already been done.
+**Express / Fastify:** Middleware and hooks run before your handler, in the order you register them. A body parser mounted for the whole app parses the body of every request it matches, whether the handler needs it or not; mounted on a route after the auth check, it runs only for the requests that pass.
 
 **h3:** Philosophically close to Wooks — on-demand parsing, return values as responses. `readBody(event)` reads the stream when you call it, not before. The difference is in the wiring: h3 threads an `event` object through every call. (h3 v2 added a `next()`-based middleware system, but the on-demand philosophy remains.)
 
 **Wooks:** Same on-demand philosophy, different mechanism. Context lives in `AsyncLocalStorage` — composables need no arguments. And the context primitives (`cached`, `cachedBy`, `defineWook`) make lazy-with-caching the default: `useBody().parseBody()` parses once, caches for the event lifetime, returns the cached result on repeat calls — all by design, not by manual memoization.
 
 ```ts
-// Express: body is already parsed by the time you get here
+// Express with a parser for the whole app: the body is parsed before the handler
+app.use(express.json())
 app.post('/users', (req, res) => {
   if (!req.headers.authorization) return res.status(401).end()
   // req.body was parsed anyway
@@ -35,7 +36,7 @@ All four frameworks support parametric routes. The differences are in edge cases
 
 **Fastify (find-my-way):** Radix-tree based. Fast for static routes, handles parameters well. Some quirks with URI encoding/decoding in edge cases.
 
-**h3 (rou3):** Fast for static lookups. Weaker on complex dynamic patterns — regex constraints on parameters and wildcards are not supported.
+**h3 (rou3):** Fast for static lookups. Supports regex constraints on parameters (`:id(\\d+)`), one wildcard per path, and no regex constraints on wildcards.
 
 **Wooks ([@prostojs/router](https://github.com/prostojs/router)):** Categorizes routes into statics, parameters, and wildcards with indexing and caching. Notable capabilities:
 
@@ -126,9 +127,9 @@ All response methods live on one chainable object — `useResponse()` is the sin
 
 | | Express | Fastify | h3 | Wooks |
 |---|---------|---------|-----|-------|
-| Body parsing | Middleware (eager) | Built-in (eager) | `readBody(event)` (on demand) | `useBody().parseBody()` (on demand, cached) |
+| Body parsing | Middleware, before the handler | Built in, before the handler | `readBody(event)` (on demand) | `useBody().parseBody()` (on demand, cached) |
 | Context passing | `req` / `res` params | `request` / `reply` params | `event` param | Implicit (AsyncLocalStorage) |
-| Routing | Linear scan | Radix tree | Radix tree | Indexed + cached, regex params, multi-wildcard |
+| Routing | Linear scan | Radix tree | Radix tree | Indexed + cached, regex params, several wildcards |
 | Response API | `res.status().json()` | `reply.code().send()` | Return value + `setResponseStatus(event)` | Return value + `useResponse()` chainable |
-| TypeScript | Bolted on | Schema-driven | Good | Native, composable-level inference |
-| Beyond HTTP | No | No | WebSocket (crossws), SSE | CLI, WebSocket, Workflows, custom events |
+| TypeScript | Types from `@types/express` | Built in, inferred from schemas with a type provider | Built in | Built in, inferred from each composable |
+| Other events with the same API | — | — | WebSocket (crossws) | CLI, WebSocket, workflows, custom events |

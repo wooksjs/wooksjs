@@ -294,18 +294,18 @@ At 200 routes ProstoRouter is behind find-my-way and both rou3 variants on all t
 
 ## Feature Comparison
 
-Raw lookup speed is only part of the picture. `@prostojs/router` supports matching features that not every router offers:
+Raw lookup speed is only part of the picture. This is what each router matches, some of it with an option that is off by default:
 
 | Feature | @prostojs/router | find-my-way | Rou3 | Hono |
 |---|:---:|:---:|:---:|:---:|
 | Parametric routes | ✅ | ✅ | ✅ | ✅ |
-| Regex constraints on params | ✅ | ✅ | ❌ | ❌ |
-| Multiple wildcards per path | ✅ | ❌ | ❌ | ❌ |
-| Regex constraints on wildcards | ✅ | ❌ | ❌ | ❌ |
-| Optional parameters | ✅ | ❌ | ❌ | ✅ |
-| Case-insensitive matching | ✅ | ✅ | ❌ | ❌ |
-| Trailing slash normalization | ✅ | ❌ | ❌ | ❌ |
-| URL decoding | ✅ | ✅ | ❌ | ❌ |
+| Regex constraints on params | ✅ | ✅ | ✅ | ✅ |
+| Multiple wildcards per path | ✅ | ❌ | ❌ | matches, without the values |
+| Regex constraints on wildcards | ✅ | ❌ | ❌ | ✅ (`:rest{…}`) |
+| Optional parameters | ✅ | ✅ | ✅ | ✅ |
+| Case-insensitive matching | ✅ (option) | ✅ (option) | ❌ | ❌ |
+| Trailing slash normalization | ✅ (option) | ✅ (option) | ✅ | ✅ (option) |
+| URL decoding | ✅ | ✅ | ❌ | ✅ |
 | Same-name param arrays | ✅ | ❌ | ❌ | ❌ |
 
 In a full HTTP server, routing is a small part of the per-request cost — see the [HTTP framework benchmark](/benchmarks/wooks-http).

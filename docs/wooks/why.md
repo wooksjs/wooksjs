@@ -32,7 +32,7 @@ Turns out they can — thanks to `AsyncLocalStorage`. It gives you per-event con
 
 ### Lazy by default
 
-Traditional frameworks parse and compute everything in middleware before your handler even runs. Reject the request early? Too bad — you already paid for all that work. Wooks does nothing until you ask. Data is parsed on demand, computed lazily, and cached for the event lifetime. It skips work the handler never needs, and it makes the code honest about what it actually does.
+With middleware, what is parsed before your handler depends on what is mounted and in which order. Wooks does nothing until you ask. Data is parsed on demand, computed lazily, and cached for the event lifetime. It skips work the handler never needs, and it makes the code honest about what it actually does.
 
 ### No middleware pipeline
 
