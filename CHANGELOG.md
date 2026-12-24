@@ -1,3 +1,9 @@
+## [0.8.25](https://github.com/wooksjs/wooksjs/compare/v0.8.24...v0.8.25) (2026-12-24)
+
+
+### Bug Fixes
+
+* cachedBy and event ids stay in their event, CLI errors and options, raw headers in fetch() ([5a2295a](https://github.com/wooksjs/wooksjs/commit/5a2295abba3b3b99f318b8d6ebf986f89deaf762))
 ## [0.8.24](https://github.com/wooksjs/wooksjs/compare/v0.8.23...v0.8.24) (2026-12-24)
 
 
