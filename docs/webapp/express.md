@@ -1,150 +1,59 @@
-# Express Integration
+# Express
 
-Use Wooks composables with [Express](https://expressjs.com). This adapter lets you register Wooks-style route handlers on top of an existing Express app — unmatched requests automatically fall through to Express middleware.
-
-::: info
-Source code and issues: [github.com/wooksjs/express-adapter](https://github.com/wooksjs/express-adapter)
-:::
-
-[[toc]]
-
-## Install
+Add Wooks routes to an [Express](https://expressjs.com) app. This page has only what is special for Express. Read [Inside Express, Fastify or h3](./integrations/) first: options, WebSockets and tests are explained there.
 
 ```bash
-npm install @wooksjs/express-adapter @wooksjs/event-http wooks express
+npm install @wooksjs/express-adapter @wooksjs/event-core @wooksjs/event-http wooks express cors
 ```
 
-## Quick Start
-
 ```ts
-import express from 'express'
-import { WooksExpress } from '@wooksjs/express-adapter'
-import { useRouteParams, useRequest, HttpError } from '@wooksjs/event-http'
-
-const app = express()
-const wooks = new WooksExpress(app)
-
-// Return values become the response body
-wooks.get('/hello/:name', () => {
-    const { get } = useRouteParams()
-    return { hello: get('name') }
-})
-
-// Async handlers work out of the box
-wooks.post('/upload', async () => {
-    const { rawBody } = useRequest()
-    const body = await rawBody()
-    return { received: body.length }
-})
-
-// Throw HttpError for error responses
-wooks.get('/protected', () => {
-    throw new HttpError(403, 'Forbidden')
-})
-
-app.listen(3000, () => console.log('listening on 3000'))
-```
-
-## How It Works
-
-`WooksExpress` extends `WooksHttp` and registers itself as Express middleware. When a request comes in:
-
-1. Wooks checks if a matching route is registered
-2. If matched — the Wooks handler runs with full composable support
-3. If not matched — the request falls through to the next Express middleware
-
-This means you can **mix Wooks routes with regular Express routes and middleware**:
-
-```ts
-import express from 'express'
-import { WooksExpress } from '@wooksjs/express-adapter'
 import cors from 'cors'
+import express from 'express'
+import { WooksExpress } from '@wooksjs/express-adapter'
 
 const app = express()
+app.use(cors()) // for the routes of Wooks too
 
-// Express middleware works as usual
-app.use(cors())
-
-// Wooks handles these routes
 const wooks = new WooksExpress(app)
-wooks.get('/api/users', () => {
-    return [{ id: 1, name: 'Alice' }]
+wooks.get('/api/orders', () => [{ id: 7, product: 'Lamp' }])
+
+app.post('/legacy', express.json(), (req, res) => {
+  res.json({ received: req.body })
 })
 
-// Body parsing for Express routes — register after WooksExpress
-app.use(express.json())
-
-// Express handles this route
-app.get('/legacy', (req, res) => {
-    res.send('handled by express')
-})
-
-app.listen(3000)
-```
-
-::: warning Register WooksExpress before body parsers
-Body-parsing middleware (`express.json()`, `body-parser`) consumes the request stream — if it runs before Wooks, `rawBody()` / `useBody()` receive an empty body on Wooks routes. Instantiate `WooksExpress` before registering body parsers. Wooks parses bodies on demand, so global body parsers are unnecessary for Wooks routes.
-:::
-
-## API
-
-### `new WooksExpress(expressApp, options?)`
-
-Creates a new adapter instance and registers Wooks middleware on the Express app.
-
-| Option           | Type                       | Default | Description                                                                      |
-| ---------------- | -------------------------- | ------- | -------------------------------------------------------------------------------- |
-| `raise404`       | `boolean`                  | `false` | Return 404 from Wooks for unmatched routes instead of falling through to Express |
-| `onNotFound`     | `() => unknown`            | —       | Custom handler for unmatched routes                                              |
-| `logger`         | `TConsoleBase`             | —       | Custom logger instance                                                           |
-| `router`         | `object`                   | —       | [Router options](/webapp/routing#router-options)                                 |
-| `requestLimits`  | `object`                   | —       | Default request body size limits                                                 |
-| `defaultHeaders` | `Record<string, string>`   | —       | Headers added to every response                                                  |
-| `responseClass`  | `typeof WooksHttpResponse` | —       | Custom response class, see [Error Responses](/webapp/composables/response#error-responses)      |
-
-### Route Methods
-
-```ts
-wooks.get(path, handler)
-wooks.post(path, handler)
-wooks.put(path, handler)
-wooks.patch(path, handler)
-wooks.delete(path, handler)
-wooks.head(path, handler)
-wooks.options(path, handler)
-wooks.all(path, handler)
-```
-
-Handlers take **no arguments** — use [composables](/webapp/composables/) to access request data:
-
-```ts
-wooks.get('/users/:id', () => {
-    const { get } = useRouteParams()
-    const { method, url, rawBody, getIp } = useRequest()
-    const headers = useHeaders()
-    const response = useResponse()
-
-    response.setHeader('x-custom', 'value')
-    return { id: get('id') }
-})
-```
-
-### `wooks.listen(port)`
-
-Starts the Express server and returns a promise that resolves when listening.
-
-```ts
 await wooks.listen(3000)
 ```
 
-### `wooks.close()`
+## The order matters
 
-Stops the server. Only stops servers started via `wooks.listen()` — if you start the server with `app.listen()` yourself, keep the returned `Server` and close it directly (or pass it to `wooks.attachServer(server)` first).
+`new WooksExpress(app)` adds Wooks as a middleware at this place:
+
+- Middleware and routes of Express **before** it come first. If both have a route for a path, the first one answers.
+- Middleware **after** it runs only for requests that Wooks passes on.
+
+::: warning Create it before `express.json()`
+A body parser that runs first reads the body, and `useBody()` and `rawBody()` find nothing. A warning in the log tells you when that happens. Put `app.use(express.json())` after `new WooksExpress(app)`, or give the parser to single routes, as above.
+:::
+
+With `raise404: true` or `onNotFound`, Wooks passes nothing on: routes of Express after it are never reached.
+
+## Start the app yourself
+
+`wooks.listen()` takes the arguments of `app.listen()`. If you call `app.listen()` yourself, connect WebSockets and stop the server yourself too:
 
 ```ts
-await wooks.close()
+import express from 'express'
+import { WooksExpress } from '@wooksjs/express-adapter'
+
+const app = express()
+const wooks = new WooksExpress(app)
+
+const server = app.listen(3000)
+server.on('upgrade', wooks.getUpgradeCb()) // only with WebSockets, after createWsApp()
+process.on('SIGTERM', () => server.close())
 ```
 
-## Available Composables
+## Next
 
-All `@wooksjs/event-http` composables work inside Wooks handlers — see the [Composables reference](/webapp/composables/).
+- [Read the request](./composables/request)
+- [Source code and issues](https://github.com/wooksjs/express-adapter)

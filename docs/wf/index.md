@@ -1,119 +1,82 @@
-# Quick Start
+# Workflows
 
-This guide walks you through building a complete workflow from scratch.
+A workflow is a process made of small steps. It can stop in the middle, wait for a person or another system, and go on later: a checkout, a sign-up, an approval, a password recovery.
 
-## Installation
-
-```bash
-npm install wooks @wooksjs/event-core @wooksjs/event-wf @wooksjs/event-http @wooksjs/http-body
-```
-
-## Step 1: Create the App
-
-Every workflow app starts with `createWfApp`. The generic parameter defines the **context type** — the shared state that all steps in a workflow can read and modify.
+You write each step as a function and list the steps in the order they run. Wooks runs them, skips or repeats steps by the conditions you give, and hands you the state of a run that waits.
 
 ```ts
-import { createWfApp, useWfState } from '@wooksjs/event-wf'
-import { useRouteParams } from '@wooksjs/event-core'
+import { createWfApp } from '@wooksjs/event-wf'
 
-// Define the shape of your workflow context
-interface OrderContext {
-  items: string[]
+interface Order {
   total: number
-  discount: number
-  status: string
+  approved?: boolean
 }
 
-const app = createWfApp<OrderContext>()
-```
+const wf = createWfApp<Order>()
 
-`createWfApp(options?)` accepts:
-
-- `onNotFound` — fallback flow resolver called when `start()` receives an unknown flow id; it returns `{ id, init? }` pointing to a registered flow. Keep it pure (no side effects, no composables) and put side effects in `init`: `app.resolveSchemaId()` — which the outlet trigger uses for its access lists (`allow`/`resumeOnly`/`startOnly`/`block`) — calls it too. Without it, `start()` throws `Unknown schemaId: <id>`.
-- `logger` — custom logger instance.
-- `router` — [router options](/webapp/routing#router-options).
-- `strictStepIds` — throw (instead of warn) on duplicate step ids. See [Steps](/wf/steps#fail-loudly-with-strictstepids).
-
-## Step 2: Define Steps
-
-Steps are the building blocks. Each step has an **id** and a **handler** function.
-
-```ts
-// A simple step that calculates the total
-app.step('calculate-total', {
-  handler: (ctx) => {
-    ctx.total = ctx.items.length * 10 // $10 per item
+wf.step('approve', {
+  handler: (order, input?: { approved: boolean }) => {
+    if (!input) return { inputRequired: 'Is this order approved?' } // wait for an answer
+    order.approved = input.approved
   },
 })
 
-// A parametric step — the discount percentage comes from the step id
-app.step('apply-discount/:percent', {
-  handler: (ctx) => {
-    const percent = Number(useRouteParams().get('percent'))
-    ctx.discount = ctx.total * (percent / 100)
-    ctx.total -= ctx.discount
-  },
+wf.step('charge', {
+  handler: (order) => console.log(`Charging ${order.total}`),
 })
 
-// A step that uses the composable API
-app.step('finalize', {
-  handler: () => {
-    const { ctx } = useWfState()
-    const context = ctx<OrderContext>()
-    context.status = context.total > 0 ? 'ready' : 'empty'
-  },
-})
-```
-
-Note how `apply-discount/:percent` uses route-style parameters — when called as `apply-discount/15`, the `percent` parameter resolves to `"15"`.
-
-## Step 3: Define a Flow
-
-A flow is a schema that wires steps together. It's just an array — the engine executes steps in order.
-
-```ts
-app.flow('process-order', [
-  'calculate-total',
-  {
-    condition: 'total > 50',           // only apply discount for orders over $50
-    steps: ['apply-discount/10'],
-  },
-  'finalize',
+wf.flow('checkout', [
+  { id: 'approve', condition: (order) => order.total > 1000 },
+  { break: (order) => order.approved === false }, // refused: end here
+  'charge',
 ])
+
+const result = await wf.start('checkout', { total: 30 })
+console.log(result.finished) // true
 ```
 
-## Step 4: Run It
+A small order is charged at once. A large one waits in `approve` until somebody answers, which may be a week later. If the answer is no, the run ends and nothing is charged.
 
-```ts
-const output = await app.start('process-order', {
-  items: ['shirt', 'pants', 'shoes', 'jacket', 'hat', 'belt'],
-  total: 0,
-  discount: 0,
-  status: '',
-})
+## The words
 
-console.log(output.finished)         // true
-console.log(output.state.context)
-// { items: [...], total: 54, discount: 6, status: 'ready' }
-```
+| Word | Meaning |
+|---|---|
+| **Step** | one piece of work: a function with an id |
+| **Flow** | the list of steps with their conditions and loops. "Flow" and "workflow" mean the same in these pages |
+| **Run** | one execution of a flow, from its start to its end, with all the pauses in between |
+| **Context** | one object with the data of a run. Every step can read and change it |
+| **Input** | the answer that a waiting step gets when the run goes on |
+| **State** | what you store while a run waits: the context and the place in the flow |
 
-The second argument to `start()` is the initial context. Every step in the flow reads and mutates this same object.
+## Pages
 
-## What Just Happened?
+Start here:
 
-1. `calculate-total` set `total` to 60 (6 items × $10)
-2. The condition `total > 50` was true, so `apply-discount/10` ran and subtracted 10% ($6)
-3. `finalize` set `status` to `'ready'`
+- [Quick Start](./quick-start): an order that waits for an address, from an empty folder.
+- [Why workflows](./why): what they solve, and when not to use one.
 
-The output includes the full final state under `output.state.context`, and `output.finished` tells you whether the workflow completed or paused for input.
+Build a workflow:
 
-## Next Steps
+- [Steps](./steps): what a step gets and returns, steps with parameters.
+- [Flows](./flows): conditions, loops, groups, an early end.
+- [Input and resume](./input-and-resume): wait for an answer, store the state, go on.
+- [Errors and retries](./errors): fail a run, or let a failed step run again.
 
-- [Introduction](/wf/introduction) — what workflows are and the core concepts
-- [Why Workflows](/wf/why) — the motivation and design rationale
-- [Steps](/wf/steps) — handlers, parametric routing, string handlers, retriable errors
-- [Flows](/wf/flows) — conditions, loops, subflows, break/continue
-- [Input & Resume](/wf/input-and-resume) — pause workflows for user input, resume later
-- [Composables](/wf/composables) — built-in and custom composables for steps
-- [HTTP Integration](/wf/http-integration) — start workflows from HTTP handlers
-- [Outlets](/wf/outlets) — pause to HTTP forms or emails with state tokens
+Run it:
+
+- [Composables](./composables): what you can call in a step, and what is lost at a pause.
+- [Start from HTTP](./http-integration): call a workflow from a route.
+- [Spies and cleanup](./observe): log and time each step, free resources.
+- [Testing](./testing): test a workflow with and without HTTP.
+
+Forms and links:
+
+- [Forms over HTTP](./outlets): a process of several forms on one route.
+- [Email links](./email-links): password recovery, invitations, approvals, codes.
+- [Store paused state](./state): Redis or a database, expiry, revoking a link.
+- [Restrict a trigger](./access): which workflows a route may start or resume.
+- [Failed requests and transactions](./failures): what happens to a run when a request fails.
+
+Look it up: [API](./api), [Outlets API](./outlets-api), [Token rules](./tokens).
+
+If you prefer classes and decorators for steps, use [workflows in Moost](https://moost.org/wf/).

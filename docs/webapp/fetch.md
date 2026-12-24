@@ -1,359 +1,125 @@
-# Programmatic Fetch
+# Call Routes in Process
 
-Invoke route handlers in-process using the Web Standard `Request`/`Response` API — no TCP connection, no serialization overhead. The full dispatch pipeline runs: route matching, context creation, composables, error handling.
+`app.request()` calls a route of your app without the network: from another handler, while a page is rendered on the server, or in a test. The request goes through the router, the composables and the error handling like any other.
 
-[[toc]]
+```ts
+import { createHttpApp, useRouteParams } from '@wooksjs/event-http'
+import { useBody } from '@wooksjs/http-body'
 
-## Why
+const app = createHttpApp()
 
-Server-side rendering (SSR), in-process API calls, and testing all need to call route handlers programmatically. Without `fetch()`, the only options are:
+app.get('/orders/:id', () => ({ id: useRouteParams<{ id: string }>().get('id') }))
+app.post('/orders', async () => useBody().parseBody())
 
-- **Loopback HTTP request** — wasteful TCP round-trip for an in-process call
-- **Calling handlers directly** — bypasses the entire Wooks pipeline (routing, composables, error handling)
-- **Duplicating logic** in a separate service layer
+const found = await app.request('/orders/7')
+console.log(found?.status, await found?.json()) // 200 { id: '7' }
 
-`fetch()` and `request()` solve this by exposing the application as a `(Request) → Response` function — the same pattern used by Hono, H3/Nitro, and Bun.
+const created = await app.request('/orders', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ product: 'Lamp' }),
+})
+console.log(created?.status) // 201
+```
 
-## Basic Usage
+It takes what `fetch` takes, and a path is enough as the address. The app does not have to listen.
 
-### `app.request()`
+If you already have a `Request`, use `app.fetch(request)`. It also connects Wooks to [Bun and Deno](./custom-server#bun-and-deno).
 
-The convenience method for most use cases. Accepts a URL string (relative paths auto-prefixed with `http://localhost`), plus optional `RequestInit`:
+## No route: `null` {#unmatched-routes}
+
+Both return `null` when no route matches. So you can tell a missing route from a route that answers `404`:
 
 ```ts
 import { createHttpApp } from '@wooksjs/event-http'
 
 const app = createHttpApp()
 
-app.get('/api/users', () => {
-  return [{ id: 1, name: 'Alice' }]
+const response = await app.request('/unknown')
+if (!response) console.log('There is no such route')
+else if (response.status === 404) console.log('The route found nothing')
+```
+
+Nothing has run then: no event starts, `onNotFound` is not called, and the body of a `Request` is still unread, so you can send it elsewhere.
+
+## Inside a handler: the same user {#ssr-header-forwarding}
+
+Called while another request is handled, the inner request acts for the same user:
+
+```ts
+import { createHttpApp, useAuthorization, useResponse } from '@wooksjs/event-http'
+import { findUserByToken } from './orders.ts'
+
+const app = createHttpApp()
+
+app.get('/api/me', async () => {
+  const user = await findUserByToken(useAuthorization().credentials() ?? '')
+  return { name: user?.name ?? 'guest' }
 })
-
-// Programmatic invocation — full pipeline, zero TCP
-const res = await app.request('/api/users')
-const users = await res.json()
-// [{ id: 1, name: 'Alice' }]
-```
-
-POST with body:
-
-```ts
-const res = await app.request('/api/users', {
-  method: 'POST',
-  body: JSON.stringify({ name: 'Bob' }),
-  headers: { 'content-type': 'application/json' },
-})
-```
-
-### `app.fetch()`
-
-Accepts a full Web Standard `Request` object. Use this when you need complete control over the request:
-
-```ts
-const res = await app.fetch(
-  new Request('http://localhost/api/users', {
-    method: 'POST',
-    body: JSON.stringify({ name: 'Bob' }),
-    headers: { 'content-type': 'application/json' },
-  })
-)
-```
-
-The request body goes through the same [size limits and decompression](./composables/request.md#body-size-limits) as one received over a socket.
-
-Both methods return a standard `Response` object with status, headers, and body — or `null` if no route matched (see [Unmatched Routes](#unmatched-routes)).
-
-## SSR Header Forwarding
-
-When `fetch()` is called from within an existing HTTP handler (e.g., during SSR), identity headers are **automatically forwarded** from the calling request to the programmatic request. This means the inner API call sees the same user session as the page request — no manual header copying needed.
-
-```ts
-import { useAuthorization } from '@wooksjs/event-http'
 
 app.get('/dashboard', async () => {
-  // The user's authorization and cookie headers are
-  // automatically forwarded to this inner call
-  const res = await app.request('/api/user-data')
-  const data = await res.json()
-  return renderPage(data)
-})
-
-app.get('/api/user-data', () => {
-  // useAuthorization() sees the original user's Bearer token
-  const { credentials } = useAuthorization()
-  return fetchUserData(credentials())
+  const response = await app.request('/api/me') // has the Authorization header of the page request
+  const { name } = (await response!.json()) as { name: string }
+  useResponse().setContentType('text/html; charset=utf-8')
+  return `<h1>Hello ${name}</h1>`
 })
 ```
 
-### Default Forwarded Headers
+It takes over:
 
-By default, the following headers are forwarded:
+- the headers `authorization`, `cookie`, `accept-language`, `x-forwarded-for` and `x-request-id`. A header that you set in the call wins;
+- the client: `getIp()`, `protocol()` and `host()` give the same as outside;
+- the [locale](./locale).
 
-- `authorization` — auth identity (Bearer tokens, Basic auth)
-- `cookie` — session state
-- `accept-language` — user's language preference
-- `x-forwarded-for` — client IP chain
-- `x-request-id` — request tracing
+Everything else is its own: route parameters, address, body, status, headers. A `404` inside does not change the outer answer. What your composables have found out is not shared either: `useUser()` runs again in the inner request.
 
-Independently of these headers, an in-process request inherits from the calling event:
+### Cookies go to the browser {#cookie-propagation}
 
-- its resolved client — `useRequest().getIp()`, `protocol()` and `host()` return the calling request's values (see [Behind a Proxy](./proxy-trust.md));
-- its locale — `useLocale().get()` returns the caller's locale when it has one, else this app's `resolveLocale` applies (see [Locale](./locale.md)).
+Cookies that the inner route sets are added to the outer answer. So a call that renews a session works while a page is rendered.
 
-### Calling `fetch()` from a fetch runtime
-
-With no calling event (Bun, Deno, edge runtimes), the connection's peer is unknown unless you pass it as the second argument, `app.fetch(request, { remoteAddress, encrypted })`. Without it, `getIp()` is `''`, list (with or without `hops`) and predicate `trustProxy` trust nothing, and `protocol()` / `host()` come from the Request URL. See [Behind a Proxy](./proxy-trust.md#programmatic-fetch).
-
-### Customizing Header Forwarding
-
-Configure globally via `createHttpApp` options:
+### Choose the headers
 
 ```ts
 import { createHttpApp, DEFAULT_FORWARD_HEADERS } from '@wooksjs/event-http'
 
-// Add headers on top of the defaults
 const app = createHttpApp({
-  forwardHeaders: [...DEFAULT_FORWARD_HEADERS, 'x-custom-auth'],
-})
-
-// Forward ONLY these headers (replaces the default list)
-const app = createHttpApp({
-  forwardHeaders: ['authorization', 'cookie'],
-})
-
-// Disable forwarding entirely
-const app = createHttpApp({
-  forwardHeaders: false,
+  forwardHeaders: [...DEFAULT_FORWARD_HEADERS, 'x-tenant'],
 })
 ```
 
-::: warning `forwardHeaders` replaces the defaults
-The list you pass **replaces** the default list — it does not extend it. `forwardHeaders: ['x-custom-auth']` silently stops `authorization` and `cookie` from being forwarded. To add headers while keeping the defaults, spread the exported `DEFAULT_FORWARD_HEADERS` constant as shown above.
+::: warning Your list replaces the default one
+With `forwardHeaders: ['x-tenant']` alone, the inner request has no login any more. `false` takes over no headers at all.
 :::
 
-### Header Precedence
+## The answer
 
-Headers explicitly set on the programmatic request **always override** forwarded headers:
+You get a normal `Response`. This differs from an answer that came over the network:
 
-```ts
-app.get('/page', async () => {
-  // Even though the page request has authorization,
-  // the inner call uses the explicitly provided override
-  const res = await app.request('/api/data', {
-    headers: { authorization: 'Bearer service-token' },
-  })
-  return res.json()
-})
-```
+::: warning `json()` gives the object of the handler
+If the handler returned an object, `json()` gives you this same object, not a copy.
 
-## Cookie Propagation
+- What JSON would change is unchanged: a `Date` is still a `Date`, a field with `undefined` is there, `toJSON()` was not applied. A real client gets something else.
+- If you change the object, you change it for everybody who has it, for example a cache.
 
-When an inner API call sets cookies (e.g., refreshing a session token), those cookies are **automatically propagated** to the outer response. This ensures cookies reach the browser even when set by an inner programmatic call during SSR:
-
-```ts
-import { useResponse } from '@wooksjs/event-http'
-
-app.get('/dashboard', async () => {
-  // If /api/auth/refresh sets a new session cookie,
-  // it will appear on the /dashboard response sent to the browser
-  await app.request('/api/auth/refresh')
-  return renderDashboard()
-})
-
-app.get('/api/auth/refresh', () => {
-  const response = useResponse()
-  response.setCookie('session', newToken, { httpOnly: true })
-  return { ok: true }
-})
-```
-
-Cookies from multiple inner calls are all collected on the outer response.
-
-## Response Isolation
-
-Each `fetch()` invocation creates a fully isolated context. The inner response's status code, headers (except propagated cookies), and body do not affect the outer response:
-
-```ts
-app.get('/page', async () => {
-  const inner = await app.request('/api/might-fail')
-
-  // Inner 404 does not make the page 404
-  if (inner.status === 404) {
-    return renderNotFound()
-  }
-
-  return renderPage(await inner.json())
-})
-```
-
-Route parameters, URL, method, and all composables are scoped to each invocation.
-
-## Performance Optimizations
-
-### `json()` — Zero-Cost Deserialization
-
-When a handler returns a plain object, `response.json()` returns the **original object reference** — no `JSON.stringify` → `JSON.parse` round-trip:
-
-```ts
-app.get('/api/data', () => {
-  return { users: [{ id: 1 }], total: 1 }
-})
-
-const res = await app.request('/api/data')
-const data = await res.json()
-// `data` is the exact same object the handler returned — not a parsed copy
-```
-
-### `text()` — Direct String Access
-
-For string responses, `response.text()` returns the pre-computed string directly without reading the body stream:
-
-```ts
-app.get('/greeting', () => 'Hello World!')
-
-const res = await app.request('/greeting')
-const text = await res.text()  // returns the string directly
-```
-
-## Raw ServerResponse Access
-
-Handlers that call `getRawRes()` and write directly to the Node.js `ServerResponse` work during programmatic fetch. Writes are intercepted and captured into the Web `Response`:
-
-```ts
-import { useResponse } from '@wooksjs/event-http'
-
-app.get('/raw', () => {
-  const res = useResponse().getRawRes()
-  res.writeHead(200, { 'content-type': 'text/plain', 'x-custom': 'value' })
-  res.write('chunk 1')
-  res.end('chunk 2')
-})
-
-const res = await app.request('/raw')
-await res.text()  // 'chunk 1chunk 2'
-res.headers.get('x-custom')  // 'value'
-```
-
-::: warning Limitations of raw access
-When using `getRawRes()` during programmatic fetch, the `json()` / `text()` optimizations do not apply — the response body is captured as raw bytes.
+`JSON.parse(await response.text())` gives what a real client gets.
 :::
 
-## Response Completion: `onClose`
+- An answer that cannot be sent makes the call **reject**, for example an object with a `BigInt` or a header with an invalid value. Over the network this is a `500`.
+- Redirects are not followed: you get the `3xx` with its `Location`.
+- The body is never [compressed](./compression).
+- What a handler writes to the [raw response](./streaming#raw-response) is in the answer too.
+- For `onClose()`, see [When the response is over](./streaming#when-the-response-is-over). If you do not want a streamed body, cancel it with `response.body?.cancel()`, or the stream stays open.
 
-[`useResponse().onClose(cb)`](./composables/response.md#when-the-response-is-over) works for in-process requests too. For a regular body it runs before `fetch()` resolves; for a streamed body (a returned `Readable` or fetch `Response`) it runs once the caller has read the body to its end (`finished: true`) or cancelled it (`finished: false`). A streamed body nobody reads keeps the callbacks pending — read or cancel it. A streamed body is tracked only when an `onClose` callback is registered during the handler; otherwise the caller gets the body stream as the handler produced it.
+## Large bodies
 
-## Unmatched Routes
+The body of the request is read into memory before the handler runs. `file()`, `parts()` and `bodyStream()` work, but they save no memory here. The [body limits](./body-limits) apply, except the one for time.
 
-When no route matches, `fetch()` and `request()` return `null` instead of a 404 response. This lets callers distinguish "no route exists" from "a handler explicitly returned 404":
+## Pages outside of Wooks
 
-```ts
-const res = await app.request('/maybe-exists')
-if (!res) {
-  // No route matched — handle accordingly
-}
-if (res.status === 404) {
-  // A handler matched but threw HttpError(404) — real 404
-}
-```
+<a id="getservercb-onnomatch"></a><a id="ssr-without-dispatch-withhttpcontext"></a>If another server renders the page, for example the one of Vite, there is no outer request to take the user from. [`withHttpContext()`](./custom-server#render-pages) makes one. [`getServerCb(onNoMatch)`](./custom-server#getservercb-onnomatch) passes requests without a route on to that server.
 
-The route is matched before anything else happens: an unmatched call returns `null` without creating an event context (no `Event:start` span from a [`ContextInjector`](/wooks/advanced/wooks-adapter#observability-contextinjector)) and without reading the `Request` body, so the caller can still pass the same `Request` on to a real `fetch()`.
+## Next
 
-::: info `onNotFound` is ignored by `fetch()`
-The `onNotFound` option only applies to the HTTP server callback (`getServerCb()`). Programmatic `fetch()` always returns `null` for unmatched routes — the caller decides what to do.
-:::
-
-## Middleware Integration
-
-### `getServerCb(onNoMatch?)`
-
-When integrating Wooks with another server (e.g., Vite dev server), pass an `onNoMatch` callback to `getServerCb()`. It receives the raw `req`/`res` when no Wooks route matches, allowing you to forward the request to the next middleware:
-
-```ts
-import { createServer } from 'http'
-import { createViteServer } from 'vite'
-import { createHttpApp } from '@wooksjs/event-http'
-
-const app = createHttpApp()
-const vite = await createViteServer({ server: { middlewareMode: true } })
-
-const server = createServer(
-  app.getServerCb((req, res) => {
-    // No Wooks route matched — let Vite handle it
-    vite.middlewares.handle(req, res)
-  })
-)
-app.attachServer(server)
-server.listen(3000)
-```
-
-When you create the server yourself, call `app.attachServer(server)` so `app.close()` can stop it — `app.getServer()` returns the attached server later. If your app registers WebSocket upgrade routes, also wire the upgrade event: `server.on('upgrade', app.getUpgradeCb())` (`app.hasUpgradeHandler()` tells whether one is registered).
-
-When `onNoMatch` is provided, it takes priority over the `onNotFound` option. This means you can use both — `onNotFound` handles 404s for standalone server mode, while `onNoMatch` bypasses it for middleware integration.
-
-::: info `onNoMatch` runs outside any Wooks event
-In middleware mode the request is routed **first**. A request no route matches goes straight to `onNoMatch(req, res)` — before any Wooks event starts:
-
-- no event context exists inside `onNoMatch` — `current()` throws, `tryGetCurrent()` returns `undefined`, and composables (`useRequest()`, `useResponse()`, …) are unavailable
-- no response wrapper is created, and no [`ContextInjector`](/wooks/advanced/wooks-adapter#observability-contextinjector) span or hook fires (an OpenTelemetry integration sees nothing for host-app requests such as static assets)
-- `app.fetch()` called from `onNoMatch` has no caller context, so it forwards no identity headers — wrap the work in [`withHttpContext()`](#ssr-without-dispatch-withhttpcontext) when it needs them
-
-Matched requests get the full pipeline: a response wrapper, an event context with route params, and your handlers.
-:::
-
-Without the callback, unmatched routes fall through to `onNotFound` (if set), or return a 404 response — the standard behavior for standalone servers.
-
-## SSR Without Dispatch: `withHttpContext()`
-
-Sometimes the SSR render doesn't go through Wooks route dispatch at all — a Vite middleware owns the `(req, res)` pair and calls your `render()` function directly. Without an HTTP context, `fetch()` calls made during the render have no caller to inherit identity from: no forwarded `authorization` or `cookie`, and rate limiting sees the server's own IP instead of the viewer's.
-
-`withHttpContext(req, res, fn)` runs `fn` inside an HTTP event context seeded from the real request — without dispatching any route:
-
-```ts
-const { result: html, response } = await app.withHttpContext(req, res, () => render(req.url!))
-
-// Apply cookies collected during the render (e.g. a session refresh)
-for (const cookie of response.getSetCookieStrings()) {
-  res.appendHeader('Set-Cookie', cookie)
-}
-res.setHeader('content-type', 'text/html')
-res.end(html)
-```
-
-Inside `fn`:
-
-- **Request composables work** — `useRequest()`, `useHeaders()`, `useCookies()`, `useAuthorization()` read the real request. Route-scoped state (`useRouteParams()`) is empty, since no route was matched.
-- **Nested `fetch()` calls see this context as their caller**, so [header forwarding](#ssr-header-forwarding) and [cookie propagation](#cookie-propagation) apply exactly as they do inside route handlers.
-
-The method awaits `fn` before returning and **never writes to `res`** — the caller owns the wire. The returned response wrapper is created in capture mode, so even a stray `response.send()` inside `fn` cannot touch the socket. `useResponse().onClose()` inside `fn` fires when the real `res` closes, whenever the caller ends it.
-
-Combined with [`getServerCb(onNoMatch)`](#middleware-integration), this wraps SSR page renders in a Vite-style middleware setup:
-
-```ts
-const server = createServer(
-  app.getServerCb(async (req, res) => {
-    // No Wooks route matched — SSR render with the viewer's identity
-    const { result: html, response } = await app.withHttpContext(req, res, () =>
-      render(req.url!)
-    )
-    for (const cookie of response.getSetCookieStrings()) {
-      res.appendHeader('Set-Cookie', cookie)
-    }
-    res.setHeader('content-type', 'text/html')
-    res.end(html)
-  })
-)
-```
-
-### Draining Cookies: `getSetCookieStrings()`
-
-Cookies set during `fn` — directly via `useResponse().setCookie()`, or propagated from nested `fetch()` calls — are buffered on the returned wrapper. Since the wrapper never responds, drain them with `response.getSetCookieStrings()`: it renders all buffered cookies as `Set-Cookie` header strings without sending anything. Apply them to your own response **before** writing the page body.
-
-::: info Non-destructive
-`getSetCookieStrings()` leaves the cookie buffers intact — repeated calls return the same list. It does not include `set-cookie` values placed directly into headers via `setHeader()`.
-:::
-
-## Limitations
-
-### Body is Read Eagerly
-
-The request body is fully read into memory before the handler runs. This is fine for typical API payloads (JSON, form data) but not suitable for large file uploads via `fetch()`: `bodyStream()`, `file()` and `parts()` work there too, but the bytes are already in memory.
+- [Testing](./testing)
+- [Your own server, Vite and SSR](./custom-server)
+- [Give a child event its own body](./child-body): run a handler without a new request

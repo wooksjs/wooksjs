@@ -1,160 +1,116 @@
 # Proxy Requests
 
-The `@wooksjs/http-proxy` package provides a convenient way to proxy requests in Wooks HTTP.
-It allows you to easily proxy requests to another server or API.
-
-## Installation
-
-To use the proxy functionality, you need to install the `@wooksjs/http-proxy` package:
+`useProxy()` passes the current request on to another server and gives you its answer. Use it to put an old API behind your own, or to keep a key away from the browser.
 
 ```bash
 npm install @wooksjs/http-proxy
 ```
 
-## Usage
-
-Once installed, you can import and use the `useProxy` composable function in your Wooks application.
-
-Example:
-```js
+```ts
+import { createHttpApp, HttpError, useRequest, useRouteParams } from '@wooksjs/event-http'
 import { useProxy } from '@wooksjs/http-proxy'
 
-app.get('/to-proxy', () => {
-    const proxy = useProxy()
-    return proxy('https://target-website.com/target-path?query=123')
+const app = createHttpApp()
+
+app.all('/api/*', () => {
+  const path = useRouteParams<{ '*': string }>().get('*')
+  if (path.split(/[/\\]/).includes('..')) throw new HttpError(404)
+
+  const { url, getIp } = useRequest()
+  const proxy = useProxy()
+  return proxy(`https://api.example.com/v1/${url!.slice('/api/'.length)}`, {
+    reqHeaders: {
+      allow: ['accept', 'content-type'],
+      overwrite: { 'x-forwarded-for': getIp() },
+    },
+    reqCookies: { allow: ['session'] },
+    resHeaders: { allow: ['cache-control', 'etag'] },
+  })
 })
 ```
 
-The `useProxy` function returns a function that you can call with the target URL you want to proxy.
-The function will make the proxy request and return the `fetch` response from the target server.
+`GET /api/orders/7?full=1` asks for `https://api.example.com/v1/orders/7?full=1`. `app.all()` takes every method, and `HEAD` too.
 
-By default the proxy forwards **no** request headers or cookies and applies **no** upstream response headers or cookies — forwarding is opt-in.
-Pass `reqHeaders: { allow: '*' }` (or any controls object) to forward incoming headers, `reqCookies` to forward cookies,
-and `resHeaders`/`resCookies` to apply upstream response headers/cookies to the outgoing response.
-When you return the fetch response from the handler, the upstream status and `content-type` are applied automatically, and so is `content-length` when the body goes out as the upstream sent it. `fetch` decodes a compressed upstream body, so that one is sent decoded, without `content-encoding` and `content-length`.
-
-A request body is streamed to the upstream, so do not read it (`rawBody()`, `parseBody()`) before you proxy the request. When the client disconnects before its response is complete, the upstream request is aborted.
-
-**Redirects are not followed.** An upstream `3xx` is returned as is, with its `location`, for the client to follow. `allowedHosts` is checked against the target you pass, never against a redirect. Rewrite the header with `resHeaders: { overwrite: { location: '/…' } }` when the client cannot reach the upstream's address.
-
-## Choose which cookies/headers to pass
-
-You can choose the cookies and headers that are passed in the proxy request by passing
-the `reqCookies` and `reqHeaders` options to the `proxy` function returned by `useProxy`.
-Providing a controls object defaults `allow` to `'*'`, so everything passes unless blocked.
-
-Example:
-```js
-import { useProxy } from '@wooksjs/http-proxy';
-
-app.get('/to-proxy', () => {
-    const proxy = useProxy();
-    return proxy('https://target-website.com/target-path?query=123', {
-        reqHeaders: { block: ['referer'] }, // Block the referer header
-        reqCookies: { block: '*' }, // Block all request cookies
-    });
-});
-```
-
-In the example above, the referer header is blocked, and all request cookies are blocked from being passed in the proxy request.
-
-## Change Response
-
-The proxy function returned by `useProxy` behaves like a regular fetch call and returns a `fetch` response.
-You can modify the response or access its data before returning it from the handler.
-
-Example:
-```js
-import { useProxy } from '@wooksjs/http-proxy';
-
-app.get('/to-proxy', async () => {
-    const proxy = useProxy();
-    const response = await proxy('https://myapi.com/json-api');
-    const data = { ...(await response.json()), newField: 'new value' };
-    return data;
-});
-```
-
-In the example above, the `proxy` function is used to make the proxy request,
-and the response is then modified by adding a new field before returning it from the handler.
-
-## Advanced Options
-
-The `proxy` function accepts advanced options for customizing the proxy behavior.
-You can specify options such as the request method, filtering request and response headers/cookies, overwriting data, and enabling debug mode.
-
-Example:
-
-```js
-import { useProxy } from '@wooksjs/http-proxy';
-import { useRequest } from '@wooksjs/event-http';
-
-app.get('*', async () => {
-    const proxy = useProxy();
-    const { url } = useRequest();
-    const fetchResponse = await proxy('https://www.google.com' + url, {
-        method: 'GET', // Optional method, defaults to the original request method
-
-        // Restrict the upstream host (recommended when the target is built from request input)
-        allowedHosts: ['www.google.com'],
-
-        // Filtering options for request headers/cookies
-        reqHeaders: { block: ['referer'] },
-        reqCookies: { allow: ['cookie-to-pass-upstream'] },
-
-        // Filtering options for response headers/cookies
-        resHeaders: { overwrite: { 'x-proxied-by': 'wooks-proxy' } },
-        resCookies: { allow: ['cookie-to-pass-downstream'] },
-
-        debug: true, // Enable debug mode to print proxy paths and headers/cookies
-    });
-
-    return fetchResponse;
-});
-```
-
-The `fetchResponse` can be returned directly from the handler, or you can modify it before returning.
-
-::: warning Securing the upstream host
-The proxy fixes the upstream host to whatever `new URL(target)` resolves, so request **path** data cannot redirect the request to another host. When you build the target from request input (as in `'https://www.google.com' + url` above), also set `allowedHosts` to the hostnames you trust — the proxy then rejects any resolved host outside the list with `502`. Only `http:`/`https:` targets are allowed. `allowedHosts` accepts exact hostname strings (case-insensitive) or `RegExp` entries; an empty array denies every host.
+::: warning Check what the client can choose
+- **The path.** `/api/../admin` would leave `/v1/` and reach another part of the other server. The second line of the handler refuses that. Put your own prefix in front of the rest, as above: a client can also write `/api/` as `/%61pi/`, so do not search for it with `replace()`. If you know which paths you need, write a route for each instead.
+- **The host.** If a part of the host comes from the request, name the ones that you allow, without a port: `allowedHosts: ['api.example.com']`. Any other is refused with a `502`. Without this, somebody can make your server read addresses inside your network.
 :::
 
-## Header & Cookie Controls
+## What is passed on
 
-The four filtering options — `reqHeaders`, `reqCookies`, `resHeaders`, `resCookies` — all take the same **controls** object. Each field is optional and they compose (allow/block filter, then `overwrite` is applied):
+The method, the body and the status are passed on by themselves, everything else only if you ask for it:
 
-| Field | Type | Behavior |
-|-------|------|----------|
-| `allow` | `Array<string \| RegExp>` or `'*'` | Allowlist of keys to forward. Strings match by name; `RegExp` matches the key. `'*'` allows all. |
-| `block` | `Array<string \| RegExp>` or `'*'` | Blocklist of keys to suppress. `'*'` blocks all. |
-| `overwrite` | `Record<string, string>` or `(data) => Record<string, string>` | Override specific key→value pairs, or pass a function that receives the current map and returns the replacement map. |
+| Option | Passes on | Without it |
+|---|---|---|
+| `reqHeaders` | request headers | none, not even the `Content-Type` of the body |
+| `reqCookies` | request cookies | none |
+| `resHeaders` | response headers | only `Content-Type`, and `Location` of a redirect |
+| `resCookies` | response cookies | none |
 
-`block` wins over `allow`; `allow` defaults to `'*'` when a controls object is given. `overwrite` runs after filtering and can still force any key. For `resCookies` a value is the cookie's value with its attributes (`'abc; Path=/'`); cookies that share a name are filtered one by one and all kept, unless `overwrite` changes that name.
+All four take the same object:
 
-Some headers are always stripped regardless of `allow`:
+| Field | |
+|---|---|
+| `allow` | a list of names or regular expressions to pass on. Default: `'*'`, everything |
+| `block` | a list of names or regular expressions to leave out, or `'*'`. It wins over `allow` |
+| `overwrite` | values to set, whatever the other two say: an object, or a function that gets the current values and returns the new ones |
 
--   **Both ways**, because they describe one connection: `connection`, `keep-alive`, `proxy-authenticate`, `proxy-authorization`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`, and every header the `connection` header names.
--   **Request:** `accept-encoding`, `content-length`, `expect`, `upgrade-insecure-requests`, `cookie` — forward cookies via `reqCookies`, not `reqHeaders`.
--   **Response:** `content-encoding`, `content-length` (a returned response brings its own while they are valid), `set-cookie` — apply cookies via `resCookies`.
+So `reqHeaders: {}` passes on every header. For `resCookies`, a value is the value of the cookie with its attributes: `'abc; Path=/'`.
 
-`content-type`, and the `location` of a redirect, are sent with a returned response even without `resHeaders` or when an `allow` list omits them; `block` them to leave them out.
+::: danger Do not give away the login of your users
+With `allow: '*'`, the `Authorization` header goes to the other server too. Do that only if the server is yours. For cookies, name the ones to pass on.
+:::
 
-```js
-import { useProxy } from '@wooksjs/http-proxy';
+::: warning The address of the client
+Nothing is added to `X-Forwarded-For`. If you pass the header on, the client chooses what is in it. Set it yourself, as in the first example: [`getIp()`](./proxy-trust) gives the address that you can trust.
+:::
 
-app.get('*', () => {
-    const proxy = useProxy();
-    return proxy('https://upstream.example.com', {
-        // RegExp + string allowlist
-        reqHeaders: { allow: [/^x-/, 'authorization'] },
-        // block all upstream cookies
-        resCookies: { block: '*' },
-        // function form — derive headers from the existing set
-        resHeaders: {
-            overwrite: (headers) => ({ ...headers, 'x-proxied-by': 'wooks-proxy' }),
-        },
-    });
-});
+### Headers that are never copied
+
+- **In both directions**, because they are about one connection: `Connection` and all headers that it names, `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Authorization`, `Proxy-Connection`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`.
+- **To the other server:** `Accept-Encoding`, `Content-Length`, `Expect`, `Upgrade-Insecure-Requests`, and `Cookie`, for which there is `reqCookies`.
+- **To the client:** `Content-Encoding`, `Content-Length`, and `Set-Cookie`, for which there is `resCookies`.
+
+`Content-Type`, and `Location` of a redirect, reach the client even if your `allow` list does not have them. To leave them out, `block` them.
+
+## Other options
+
+| Option | |
+|---|---|
+| `method` | the method to use instead of that of the request |
+| `allowedHosts` | the hosts that may be asked: names without a port, or regular expressions. An empty list refuses all |
+| `debug` | `true` logs the address and all headers that are passed on. Not for production: the log then has cookies and tokens |
+
+## Change the answer
+
+You get a normal `Response` of `fetch`. Return it as it is, or read it and return something else:
+
+```ts
+import { createHttpApp, HttpError } from '@wooksjs/event-http'
+import { useProxy } from '@wooksjs/http-proxy'
+
+const app = createHttpApp()
+
+app.get('/rates', async () => {
+  const proxy = useProxy()
+  const response = await proxy('https://api.example.com/v1/rates').catch(() => undefined)
+  if (!response?.ok) throw new HttpError(502, 'The rates are not available')
+  const rates = (await response.json()) as Record<string, number>
+  return { base: 'EUR', rates }
+})
 ```
 
-Other `proxy` options: `method` (override the proxied HTTP method, defaults to the incoming request's method), `allowedHosts` (allowlist of upstream hostnames — strings or `RegExp` — rejecting any other resolved host with `502`), and `debug` (log proxy paths, headers, and cookies).
+## What to know
+
+- **If the other server cannot be reached, `proxy()` throws**, and the client gets a `500`. Catch the error, as above, to send a `502`.
+- **There is no option for a time limit.** Only the one of Node.js applies: `fetch` gives up when the other server sends no headers for five minutes.
+- **Redirects are not followed.** The client gets the `3xx` with its `Location`. If it cannot reach that address, set your own after the call: `if (response.status === 302) useResponse().setHeader('location', '/…')`.
+- **Do not read the body before.** It is streamed to the other server. After `parseBody()` or `rawBody()`, `proxy()` throws.
+- **If the client leaves**, the request to the other server is stopped.
+- An address that is not valid, or not `http:` or `https:`, is a `502`.
+- `fetch` decompresses the answer, so the client gets it without `Content-Encoding`, and [compression](./compression) does not apply.
+
+## Next
+
+- [Return a fetch `Response`](./composables/response#return-a-fetch-response): without passing on the request
+- [Behind a proxy](./proxy-trust): when your own app is behind one

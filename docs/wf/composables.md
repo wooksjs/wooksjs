@@ -1,245 +1,86 @@
 # Composables
 
-Wooks composables let you encapsulate repeatable patterns into functions that "just work" inside any step handler — no parameter drilling, no manual context passing. They use `AsyncLocalStorage` under the hood, so they resolve the current workflow context automatically.
-
-[[toc]]
-
-## Built-in Composables
-
-These are available out of the box in workflow step handlers:
-
-| Composable | Import | What it provides |
-|------------|--------|-----------------|
-| `useWfState()` | `@wooksjs/event-wf` | Workflow context, input, schema/step ids, flow route params (`flowParams()`), resume flag |
-| `useWfFinished()` | `@wooksjs/event-wf` | Set the HTTP response for workflow completion (used with [outlets](/wf/outlets)) |
-| `useWfStrategy()` | `@wooksjs/event-wf` | Read / swap the active state strategy name for the next outlet pause (see [Swapping strategies](/wf/outlets#swapping-strategies)); `renewToken()` continues under a new state token (see [Renewing the token](/wf/outlets#renewing-the-token)) |
-| `useWfOutlet()` | `@wooksjs/event-wf` | Access the outlet registry — `getOutlets()`, `getOutlet(name)` (advanced) |
-| `useRouteParams()` | `@wooksjs/event-core` | Route parameters from parametric step ids |
-| `useEventId()` | `@wooksjs/event-core` | Unique per-execution UUID |
-| `useLogger()` | `@wooksjs/event-core` | Event-scoped logger instance |
+In a step you can call [composables](/wooks/), and so can every function that the step calls. So a helper finds the current run without getting it as an argument:
 
 ```ts
-import { useWfState } from '@wooksjs/event-wf'
-import { useRouteParams, useEventId, useLogger } from '@wooksjs/event-core'
+import { createWfApp, useLogger, useWfState } from '@wooksjs/event-wf'
 
-app.step('process/:type', {
-  handler: () => {
-    const { ctx, input } = useWfState()
-    const type = useRouteParams().get('type')
-    const logger = useLogger()
-    const { getId } = useEventId()
+interface Order {
+  id: string
+  customerId: string
+  total: number
+}
 
-    logger.info(`[${getId()}] Processing type: ${type}`)
-  },
-})
+const wf = createWfApp<Order>()
+
+function note(text: string) {
+  const { ctx, stepId } = useWfState() // the run that calls
+  useLogger().info(`${ctx<Order>().id} ${stepId()}: ${text}`)
+}
+
+wf.step('charge', { handler: () => note('charging') })
+
+wf.flow('checkout', ['charge'])
+
+await wf.start('checkout', { id: 'A-1', customerId: 'C-7', total: 30 })
+// logs "A-1 /charge: charging"
 ```
 
-## Creating Custom Composables
+## What there is
 
-When you find yourself repeating the same pattern across multiple steps, extract it into a composable.
+| Composable | Gives |
+|---|---|
+| [`useWfState()`](./api#usewfstate) | the context, the input, the ids and parameters of the run |
+| `useRouteParams()` | the [parameters of the step](./steps#steps-with-parameters) |
+| `useLogger()` | the [logger](/wooks/advanced/logging) |
+| `useLocale()` | the [language](/wooks/generic-wooks#uselocale) |
+| `useEventId()` from `@wooksjs/event-core` | an id for this `start()` or `resume()`. After a pause it is another one |
+| [`useWfFinished()`](./outlets#finish) | sets the last answer of a run behind a trigger |
+| [`useWfStrategy()`](./outlets-api#usewfstrategy) | changes where the state is stored, or renews the token |
+| [`useWfOutlet()`](./outlets-api#usewfoutlet) | the outlets of the trigger |
 
-### `defineWook` — The Core Primitive
+Outside of any event they throw `[Wooks] No active event context`. In an HTTP handler, which is an event but not a run, `useWfState()` throws `Key "WF.schemaId" is not set`.
 
-`defineWook` creates a composable whose factory runs **once per workflow execution** and is cached for its lifetime:
+Composables for HTTP, such as `useHeaders()`, work if the run [knows its request](./http-integration#read-the-request-in-a-step).
 
-```ts
-import { defineWook } from '@wooksjs/event-core'
+## What is lost at a pause
 
-const useMyComposable = defineWook((ctx) => {
-  // This factory runs once per workflow execution.
-  // `ctx` is the current EventContext.
-  // Return an object with your composable's API.
-  return {
-    doSomething: () => { /* ... */ },
-  }
-})
-```
+A composable [of your own](/wooks/custom-composables) keeps its data for one event, and one event is one `start()` or one `resume()`. When the run waits, this data is gone. Only the context is stored.
 
-The returned function (`useMyComposable`) can be called from any step handler — it will always resolve to the same cached instance within a single execution.
+| Keep it in | Lives | Use it for |
+|---|---|---|
+| the context | until the run ends | everything a later step needs: answers, errors to show, an audit trail, emails still to be sent |
+| a composable | until the run waits or ends | what can be loaded again: a customer record, a price list, a database connection |
 
-### `key` — Mutable State
-
-Use `key()` when you need a read/write slot that steps can modify during execution:
-
-```ts
-import { key, defineWook, current } from '@wooksjs/event-core'
-
-const errorsKey = key<string[]>('validation.errors')
-
-export const useValidation = defineWook((ctx) => {
-  ctx.set(errorsKey, [])
-
-  return {
-    addError: (msg: string) => ctx.get(errorsKey).push(msg),
-    getErrors: () => ctx.get(errorsKey),
-    hasErrors: () => ctx.get(errorsKey).length > 0,
-  }
-})
-```
-
-Now any step can collect and check validation errors:
-
-```ts
-app.step('validate-email', {
-  handler: () => {
-    const { ctx } = useWfState()
-    const { addError } = useValidation()
-    if (!ctx<FormData>().email.includes('@')) {
-      addError('Invalid email address')
-    }
-  },
-})
-
-app.step('check-validation', {
-  handler: () => {
-    const { hasErrors, getErrors } = useValidation()
-    if (hasErrors()) {
-      return { inputRequired: { errors: getErrors(), retry: true } }
-    }
-  },
-})
-
-app.flow('submit-form', ['validate-email', 'validate-name', 'check-validation', 'save'])
-```
-
-### `cached` — Lazy Computed Values
-
-Use `cached()` for derived values that should be computed once and reused:
-
-```ts
-import { cached, defineWook } from '@wooksjs/event-core'
-
-const configSlot = cached(async (ctx) => {
-  // Expensive operation — runs once, result is cached
-  const res = await fetch('https://api.example.com/config')
-  return res.json()
-})
-
-export const useConfig = defineWook((ctx) => ({
-  getConfig: () => ctx.get(configSlot),
-}))
-```
-
-### `cachedBy` — Parameterized Caching
-
-Use `cachedBy()` when you need one cached result per unique key:
+So a composable that loads something is safe. It is loaded once before the pause, and once more after it if it is needed:
 
 ```ts
 import { cachedBy } from '@wooksjs/event-core'
 
-const fetchUser = cachedBy(async (userId: string, ctx) => {
-  const res = await fetch(`https://api.example.com/users/${userId}`)
-  return res.json()
-})
+const loadCustomer = cachedBy(async (id: string) => customers.findById(id))
 
-export const useUsers = defineWook(() => ({
-  getUser: (id: string) => fetchUser(id),
-}))
-```
-
-Calling `getUser('123')` twice in the same execution hits the API only once.
-
-## Practical Examples
-
-### Audit Trail
-
-Track which steps executed and what they did — useful for compliance, debugging, or building activity feeds:
-
-```ts
-import { key, defineWook } from '@wooksjs/event-core'
-
-interface AuditEntry {
-  step: string
-  timestamp: number
-  detail?: string
-}
-
-const auditKey = key<AuditEntry[]>('wf.audit')
-
-export const useAuditLog = defineWook((ctx) => {
-  ctx.set(auditKey, [])
-
-  return {
-    record: (step: string, detail?: string) => {
-      ctx.get(auditKey).push({ step, timestamp: Date.now(), detail })
-    },
-    getLog: () => ctx.get(auditKey),
-  }
-})
-
-// Usage in steps:
-app.step('approve', {
-  handler: () => {
-    const { ctx, input } = useWfState()
-    const { record } = useAuditLog()
-
-    const approved = input<boolean>()
-    ctx<OrderContext>().approved = approved ?? false
-    record('approve', `Decision: ${approved ? 'approved' : 'rejected'}`)
+wf.step('charge-customer', {
+  handler: async (order) => {
+    const customer = await loadCustomer(order.customerId) // one query for all steps
+    await payments.charge(customer.card, order.total)
   },
 })
 ```
 
-After the workflow finishes, read the full log from any step or from the caller:
+`customers` and `payments` stand for your own services.
 
-```ts
-app.flow('review', ['validate', 'approve', 'finalize'], '', () => {
-  useAuditLog().record('init', 'Workflow started')
-})
-```
+::: warning A list that you collect belongs in the context
+If one step collects errors in a composable and the next step asks the customer to correct them, the list is empty after the answer, and the wrong data passes. Check the input in the step that asks for it, or write the errors into the context.
+:::
 
-### Notification Collector
+## A run inside a run
 
-Collect notifications across steps, then send them all at the end:
+A step can start another run. Each run has its own context, input and answer: `useWfState()` always gives the run that the calling step belongs to.
 
-```ts
-import { key, defineWook } from '@wooksjs/event-core'
+If you pass `eventContext: current()` to the inner run, it can read the composables that the outer run has already used. So do not keep facts about **one run** in a composable of your own: read them from `useWfState()` each time.
 
-interface Notification {
-  to: string
-  subject: string
-  body: string
-}
+## Next
 
-const notificationsKey = key<Notification[]>('wf.notifications')
-
-export const useNotifications = defineWook((ctx) => {
-  ctx.set(notificationsKey, [])
-
-  return {
-    queue: (n: Notification) => ctx.get(notificationsKey).push(n),
-    getQueued: () => ctx.get(notificationsKey),
-  }
-})
-
-// Steps queue notifications:
-app.step('approve-order', {
-  handler: () => {
-    const { ctx } = useWfState()
-    const { queue } = useNotifications()
-    const order = ctx<OrderContext>()
-
-    queue({
-      to: order.customerEmail,
-      subject: 'Order approved',
-      body: `Your order #${order.id} has been approved.`,
-    })
-  },
-})
-
-// Final step sends them all:
-app.step('send-notifications', {
-  handler: async () => {
-    const { getQueued } = useNotifications()
-    for (const n of getQueued()) {
-      await sendEmail(n.to, n.subject, n.body)
-    }
-  },
-})
-```
-
-## Integrating with HTTP
-
-Workflows create their own isolated event context by default, but can optionally **inherit** a parent context to share composables with the calling scope.
-
-See [HTTP Integration](/wf/http-integration) for the full guide — starting workflows from HTTP handlers, inheriting auth context, pause/resume API patterns, and when to use each approach.
+- [Start from HTTP](./http-integration): read the request in a step.
+- [Write your own composables](/wooks/custom-composables)
+- [Input and resume](./input-and-resume): what is stored while a run waits.

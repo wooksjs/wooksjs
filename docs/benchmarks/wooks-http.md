@@ -315,20 +315,6 @@ The fastest-to-slowest ratio drops from 1.97x to 1.87x. Fastify has the highest 
 Performance alone shouldn't drive your framework choice. All five frameworks tested here handle tens of thousands of requests per second on a single process. Pick the one that gives you the best abstractions, developer experience, and ecosystem for your problem, and measure your own workload if speed matters.
 :::
 
-## What Wooks Offers
-
-**Composable API.** No `(req, res)` threading, no middleware ordering puzzles. Just composable functions — `useRequest()`, `useBody()`, `useCookies()` — that work anywhere in your call stack.
-
-**Lazy by default.** Cookies aren't parsed until you read one. Bodies aren't deserialized until you ask. Route params aren't extracted until accessed. If a handler rejects early, it never pays for the data it didn't read.
-
-**Type-safe from the ground up.** Every composable returns typed data. No `req.user as User` casts, no runtime type assertions.
-
-**One pattern beyond HTTP.** The same composable pattern powers [CLI apps](/cliapp/), [WebSocket servers](/wsapp/), and [workflow engines](/wf/). Learn one abstraction, apply it everywhere.
-
-**Built-in context management.** `AsyncLocalStorage`-backed event context with `cached()` slots, typed storage, and composable factories. Every composable you write gets per-request caching, type safety, and zero-argument access.
-
-**A feature-rich router.** `@prostojs/router` supports regex constraints, multiple wildcards, optional parameters, case-insensitive matching, and trailing slash normalization. See the [router benchmark](/benchmarks/router) for its lookup speed.
-
 ---
 
 *Benchmark source: [prostojs/router-benchmark](https://github.com/prostojs/router-benchmark). Results generated 2026-12-06 on Node.js 26.14 (indicative estimate on a laptop: 3 rounds, in both modes).*

@@ -1,192 +1,154 @@
 # Testing
 
-`@wooksjs/event-http` provides two approaches for testing: **programmatic fetch** for integration tests (full pipeline) and **test context** for unit tests (composable isolation).
+You can test whole requests with `app.request()`, and a single composable with `prepareTestHttpContext()`. Neither needs a server or a port. The examples use Vitest:
 
-[[toc]]
+```bash
+npm install wooks
+npm install -D vitest
+```
 
-## Integration Testing with `fetch()` / `request()`
+## Whole requests
 
-The recommended approach for testing routes end-to-end. No HTTP server, no TCP overhead — the full dispatch pipeline runs in-process:
+Keep the app and `listen()` in separate files, so that a test can import the app without starting it:
 
 ```ts
-import { describe, it, expect } from 'vitest'
-import { createHttpApp, useRequest, useResponse, HttpError } from '@wooksjs/event-http'
-import { useRouteParams } from '@wooksjs/event-core'
+// app.ts
+import { createHttpApp, HttpError, useAuthorization, useRouteParams } from '@wooksjs/event-http'
+import { useBody } from '@wooksjs/http-body'
 import { Wooks } from 'wooks'
 
-describe('Users API', () => {
-  const app = createHttpApp(undefined, new Wooks())
+export function createApp() {
+  const app = createHttpApp({}, new Wooks())
 
-  app.get('/api/users/:id', () => {
-    const { params } = useRouteParams()
-    return { id: params.id }
+  app.get('/orders/:id', () => {
+    const { id } = useRouteParams<{ id: string }>().params
+    if (id !== '7') throw new HttpError(404, `Order ${id} not found`)
+    return { id, due: new Date(0) }
   })
 
-  app.post('/api/users', async () => {
-    const { rawBody } = useRequest()
-    const body = JSON.parse((await rawBody()).toString())
-    return { created: true, name: body.name }
+  app.post('/orders', async () => {
+    if (!useAuthorization().is('bearer')) throw new HttpError(401, 'Log in first')
+    return useBody().parseBody()
   })
-
-  it('resolves route params', async () => {
-    const res = await app.request('/api/users/42')
-    expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ id: '42' })
-  })
-
-  it('reads POST body', async () => {
-    const res = await app.request('/api/users', {
-      method: 'POST',
-      body: JSON.stringify({ name: 'Alice' }),
-      headers: { 'content-type': 'application/json' },
-    })
-    expect(res.status).toBe(201)
-    expect(await res.json()).toEqual({ created: true, name: 'Alice' })
-  })
-
-  it('returns null for unknown routes', async () => {
-    const res = await app.request('/api/nope')
-    expect(res).toBeNull()
-  })
-
-  it('captures response headers and cookies', async () => {
-    app.get('/api/with-headers', () => {
-      const response = useResponse()
-      response.setHeader('x-custom', 'value')
-      response.setCookie('session', 'tok')
-      return 'ok'
-    })
-
-    const res = await app.request('/api/with-headers')
-    expect(res.headers.get('x-custom')).toBe('value')
-    expect(res.headers.getSetCookie()[0]).toContain('session=tok')
-  })
-
-  it('handles errors', async () => {
-    app.get('/api/forbidden', () => {
-      throw new HttpError(403, 'Access denied')
-    })
-
-    const res = await app.request('/api/forbidden')
-    expect(res.status).toBe(403)
-    const body = await res.json()
-    expect(body.message).toBe('Access denied')
-  })
-})
-```
-
-::: tip Isolated Router
-Pass a `new Wooks()` as the second argument to `createHttpApp()` so each test suite gets its own router. Without this, all suites share a global singleton and routes can collide:
-```ts
-import { Wooks } from 'wooks'
-const app = createHttpApp(undefined, new Wooks())
-```
-On a collision the app that registered the route first answers it, and the second app logs `Route "GET /api/users/:id" is already registered by another app on the shared router`. Calling `clearGlobalWooks()` (from `wooks`) before creating each app also fixes it. See [Two Apps on the Global Router](/wooks/advanced/wooks-adapter#two-apps-on-the-global-router).
-:::
-
-### Testing SSR Flows
-
-Test nested programmatic calls to verify header forwarding and cookie propagation:
-
-```ts
-import { useAuthorization, useResponse } from '@wooksjs/event-http'
-
-it('forwards auth to inner API calls', async () => {
-  app.get('/page', async () => {
-    const inner = await app.request('/api/me')
-    return inner.json()
-  })
-  app.get('/api/me', () => {
-    const { authorization } = useAuthorization()
-    return { auth: authorization }
-  })
-
-  const res = await app.request('/page', {
-    headers: { authorization: 'Bearer tok123' },
-  })
-  expect(await res.json()).toEqual({ auth: 'Bearer tok123' })
-})
-
-it('propagates cookies from inner calls to outer response', async () => {
-  app.get('/page', async () => {
-    await app.request('/api/refresh')
-    return 'page content'
-  })
-  app.get('/api/refresh', () => {
-    useResponse().setCookie('session', 'new-token')
-    return 'ok'
-  })
-
-  const res = await app.request('/page')
-  expect(res.headers.getSetCookie()[0]).toContain('session=new-token')
-})
-```
-
-## Unit Testing with `prepareTestHttpContext`
-
-For testing composables in isolation — without routing or response rendering. Nothing is sent, so [`useResponse().onClose()`](./composables/response.md#when-the-response-is-over) callbacks never fire here; test them through `app.request()`:
-
-```ts
-import { prepareTestHttpContext } from '@wooksjs/event-http'
-import { useRequest, useCookies, useAuthorization } from '@wooksjs/event-http'
-
-const run = prepareTestHttpContext({
-  url: '/api/users/42?page=2',
-  method: 'GET',
-  headers: {
-    authorization: 'Bearer tok123',
-    cookie: 'session=abc',
-  },
-  params: { id: '42' },
-})
-
-run(() => {
-  const { method, url } = useRequest()
-  expect(method).toBe('GET')
-  expect(url).toBe('/api/users/42?page=2')
-
-  const { getCookie } = useCookies()
-  expect(getCookie('session')).toBe('abc')
-
-  const { credentials } = useAuthorization()
-  expect(credentials()).toBe('tok123')
-})
-```
-
-### Options
-
-```ts
-interface TTestHttpContext {
-  url: string                                    // Request URL (e.g. '/api/users?page=1')
-  method?: string                                // HTTP method (default: 'GET')
-  headers?: Record<string, string>               // Request headers
-  params?: Record<string, string | string[]>     // Pre-set route parameters
-  rawBody?: string | Buffer                      // Pre-seed request body
-  requestLimits?: TRequestLimits                 // Custom body size limits
-  defaultHeaders?: Record<string, string | string[]>  // Pre-populate response headers
+  return app
 }
 ```
 
-### Testing Body Parsing
-
 ```ts
-const run = prepareTestHttpContext({
-  url: '/api/data',
-  method: 'POST',
-  headers: { 'content-type': 'application/json' },
-  rawBody: JSON.stringify({ name: 'Alice' }),
+// app.spec.ts
+import { expect, it } from 'vitest'
+import { createApp } from './app.ts'
+
+const app = createApp()
+
+it('gives an order', async () => {
+  const response = await app.request('/orders/7')
+  expect(response?.status).toBe(200)
+  expect(JSON.parse(await response!.text())).toEqual({ id: '7', due: '1970-01-01T00:00:00.000Z' })
 })
 
-run(async () => {
-  const { rawBody } = useRequest()
-  const body = JSON.parse((await rawBody()).toString())
-  expect(body.name).toBe('Alice')
+it('creates an order', async () => {
+  const response = await app.request('/orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer test' },
+    body: JSON.stringify({ product: 'Lamp' }),
+  })
+  expect(response?.status).toBe(201)
+})
+
+it('tells what is missing', async () => {
+  const response = await app.request('/orders/8')
+  expect(response?.status).toBe(404)
+  expect(await response!.json()).toMatchObject({ message: 'Order 8 not found' })
+  expect(await app.request('/unknown')).toBeNull() // no route
 })
 ```
 
-## When to Use Which
+- **Compare the text of the answer**, as in the first test, if its format matters. `json()` gives the handler's own object, in which a `Date` is still a `Date`: see [The answer](./fetch#the-answer).
+- Cookies are in `response.headers.getSetCookie()`.
+- Calls between routes work too: [headers and cookies are passed on](./fetch#ssr-header-forwarding) as in the running app.
 
-| Approach | Use Case | Runs routing? | Runs response rendering? |
-|----------|----------|:---:|:---:|
-| `app.request()` / `app.fetch()` | Integration tests, SSR flows | Yes | Yes |
-| `prepareTestHttpContext()` | Unit tests for composables | No | No |
+### One router per app
+
+::: warning
+Apps that you create without a `Wooks` of their own share one router. In a test the route of an earlier app would answer, with only a warning in the log.
+:::
+
+`new Wooks()` as the second argument, as above, gives each app its own. It takes the [router options](./routing#router-options); the option `router` of `createHttpApp()` has no effect then. If you cannot change how the app is created, [start fresh before each test](/wooks/shared-router#start-fresh-in-tests).
+
+## One composable
+
+`prepareTestHttpContext()` makes a request without an app and gives you a function that runs your code in it:
+
+```ts
+// tenant.spec.ts
+import { HttpError, prepareTestHttpContext } from '@wooksjs/event-http'
+import { useBody } from '@wooksjs/http-body'
+import { expect, it } from 'vitest'
+import { useTenant } from './tenant.ts'
+
+it('reads the tenant', () => {
+  const run = prepareTestHttpContext({ url: '/price', headers: { 'x-tenant': 'test-1' } })
+  run(() => expect(useTenant()).toEqual({ id: 'test-1', isTest: true }))
+})
+
+it('refuses a request without a tenant', () => {
+  const run = prepareTestHttpContext({ url: '/price' })
+  expect(() => run(() => useTenant())).toThrow(HttpError)
+})
+
+it('reads a body', async () => {
+  const run = prepareTestHttpContext({
+    url: '/orders',
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    rawBody: '{"product":"Lamp"}',
+  })
+  await run(async () => {
+    expect(await useBody().parseBody()).toEqual({ product: 'Lamp' })
+  })
+})
+```
+
+`useTenant()` is the composable of [Write your own composables](/wooks/custom-composables#the-first-one).
+
+::: warning Wait for the result
+`run()` returns what your function returns. If that is a promise, write `await run(…)`. Otherwise the test is over before the `expect` runs, and it passes whatever happens.
+:::
+
+| Option | Default | |
+|---|---|---|
+| `url` | required | the path with its query |
+| `method` | `'GET'` | |
+| `headers` | none | write the names in lower case |
+| `params` | none | what `useRouteParams()` gives. Without it, `useRouteParams()` throws |
+| `rawBody` | none | the body, a string or a `Buffer` |
+| `requestLimits` | the defaults | the [body limits](./body-limits) |
+| `defaultHeaders` | none | headers that the response has from the start |
+
+No route runs, nothing is sent, and the options of your app do not apply, for example `trustProxy` or `resolveLocale`. `useResponse()` works, so you can check the status and the headers that your code sets, but [`onClose()`](./streaming#when-the-response-is-over) is never called.
+
+## What needs a real server
+
+In both ways there is no connection. So `getIp()` is `''`, answers are not compressed, and the time limit for bodies does not apply. For these, listen on a free port:
+
+```ts
+// server.spec.ts
+import type { AddressInfo } from 'node:net'
+import { expect, it } from 'vitest'
+import { createApp } from './app.ts'
+
+it('answers over the network', async () => {
+  const app = createApp()
+  await app.listen(0) // 0: any free port
+  const { port } = app.getServer()!.address() as AddressInfo
+  const response = await fetch(`http://localhost:${port}/orders/7`)
+  expect(response.status).toBe(200)
+  await app.close()
+})
+```
+
+## Next
+
+- [Call routes in process](./fetch)
+- [Test a workflow](/wf/testing)

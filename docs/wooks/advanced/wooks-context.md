@@ -1,283 +1,106 @@
-
 # Event Context
 
-`@wooksjs/event-core` provides the primitives for creating, managing, and accessing event contexts in Wooks. It enables strongly typed, per-event storage that persists through async calls without manual propagation. This guide targets advanced users who want to understand `event-core` or create custom event integrations.
-
-## Core Concepts
-
-Every event in Wooks runs inside an `EventContext` — a lightweight container backed by `AsyncLocalStorage`. The context holds typed **slots** that wooks read and write. There is no string-keyed store; instead, every piece of data has a typed `Key` or `Cached` slot.
-
-### Primitives
-
-| Primitive | Purpose |
-|-----------|---------|
-| `key<T>(name)` | Creates a typed slot for explicit read/write values |
-| `cached<T>(fn)` | Creates a lazily-computed slot (runs `fn` once per context, caches result) |
-| `cachedBy<K, V>(fn)` | Like `cached`, but parameterized — one cached result per unique key |
-| `slot<T>()` | Marker used inside `defineEventKind` schemas |
-| `defineEventKind(name, schema)` | Declares a named event kind with typed seed slots |
-| `defineWook<T>(factory)` | Creates a cached wook (factory runs once per context) |
-
-## Creating an Event Context
-
-### `createEventContext()`
-
-Creates a new `EventContext`, makes it the active context via `AsyncLocalStorage`, and runs the provided callback inside it.
-
-**Signatures:**
+Each event has an `EventContext`: it holds the data of this event while it is handled. Composables read from it and write to it. You need this page when you [write composables](/wooks/custom-composables) or an [adapter](/wooks/advanced/wooks-adapter). All functions here come from `@wooksjs/event-core`.
 
 ```ts
-// Simple context (no event kind)
-function createEventContext<R>(
-  options: EventContextOptions,
-  fn: () => R,
-): R
+import { createEventContext, current, defineEventKind, key, slot } from '@wooksjs/event-core'
 
-// Context with an event kind and seed values
-function createEventContext<S extends Record<string, any>, R>(
-  options: EventContextOptions,
-  kind: EventKind<S>,
-  seeds: EventKindSeeds<EventKind<S>>,
-  fn: () => R,
-): R
-```
+const jobKind = defineEventKind('JOB', { id: slot<string>() })
+const progress = key<number>('progress')
 
-The kindless overload is a convenience for tests — it performs no seeding and skips `ContextInjector` instrumentation. Production adapters should always provide an event kind.
-
-**Example:**
-
-```ts
-import { createEventContext, defineEventKind, slot } from '@wooksjs/event-core'
-
-const myKind = defineEventKind('my-event', {
-  payload: slot<unknown>(),
-})
-
-createEventContext({ logger }, myKind, { payload: data }, () => {
-  // Inside this callback, the event context is active
-  // All wooks and current() work here
+createEventContext({ logger: console }, jobKind, { id: '7' }, () => {
+  const ctx = current()
+  ctx.set(progress, 50)
+  console.log(ctx.get(jobKind.keys.id), ctx.get(progress)) // 7 50
 })
 ```
 
-### `run()`
+The context stays the same after an `await` and in all functions that are called during the event. Node.js keeps track of it with `AsyncLocalStorage`.
 
-```ts
-function run<R>(ctx: EventContext, fn: () => R): R
-```
+## Get the context
 
-Use `run()` when you already have an `EventContext` — e.g. one created with `new EventContext(options)` — and need to activate it for a callback. All wooks and `current()` calls inside `fn` resolve to `ctx`. `createEventContext()` uses it internally.
+| Function | |
+|---|---|
+| `current()` | the context of the current event. Throws `[Wooks] No active event context` outside of events |
+| `tryGetCurrent()` | the same, or `undefined` outside of events |
 
-### `current()` and `tryGetCurrent()`
+A composable made with `defineWook()` gets the context as the argument of your function.
 
-```ts
-function current(): EventContext       // throws if no active context
-function tryGetCurrent(): EventContext | undefined  // returns undefined if none
-```
+## Slots
 
-`current()` returns the active `EventContext`. All wooks use it internally.
+A slot is one typed place in the context. Create slots once, at the top of a module, not during an event.
 
-## One Runtime Copy
+| Function | |
+|---|---|
+| `key<T>(name)` | a value that you set. The name appears only in error messages: two keys with the same name are two slots |
+| `cached<T>(fn)` | a value that `fn(ctx)` calculates when it is first read. The result is kept for the event, an error too |
+| `cachedBy<K, V>(fn)` | returns a function `(argument, ctx?)` that keeps one result of `fn(argument, ctx)` per argument. If `fn` throws, nothing is kept |
+| `defineWook<T>(fn)` | returns a composable `(ctx?) => T`. Its slot is available as `_slot` |
 
-The `AsyncLocalStorage` behind `current()` is a process-wide singleton, registered on `globalThis` under `Symbol.for('wooks.core.asyncStorage')` by the first copy of `@wooksjs/event-core` that loads. Loading a **different** version afterwards throws at import:
+When to use which: [Write your own composables](/wooks/custom-composables#which-one-to-use).
 
-```
-[wooks] Incompatible versions of @wooksjs/event-core detected: existing v0.6.6, loading v0.7.0
-```
+## `EventContext`
 
-Loading a **second copy of the same version** is survivable — both copies share the storage — but it is almost never intentional, so it warns:
+| Member | |
+|---|---|
+| `get(slot)` | the value: of this event, else of the nearest [parent](/wooks/child-events) that has it. A `cached` slot is calculated if nobody has it. A key without a value throws `Key "…" is not set` |
+| `set(slot, value)` | sets the value. If this event has none but a parent has one, it is replaced **in the parent**. Also works for a `cached` slot and replaces its result |
+| `has(slot)` | whether this event or a parent has a value. `undefined` counts as a value if it was set. Does not calculate a `cached` slot |
+| `getOwn(slot)`, `setOwn(slot, value)`, `hasOwn(slot)` | the same for this event only |
+| `seed(kind, values)` | sets the start values of an [event kind](#event-kinds), in this event only |
+| `logger` | the logger of the event, see [Logging](/wooks/advanced/logging) |
+| `parent` | the context of the parent, or `undefined` |
 
-```
-[wooks] A second copy of @wooksjs/event-core v0.7.23 was loaded (first: …, now: …).
-```
+## Create an event
 
-::: warning Resolve the whole runtime once
-The duplicated copies share the event context, but the packages layered on top (`wooks`, `@wooksjs/event-http`, `moost`, …) are duplicated along with them — and a slot seeded by one copy is invisible to wooks from the other. The failure looks unrelated to bundling: `Cannot read properties of undefined (reading 'headers')`, or `Key "http.req" is not set`.
+### `createEventContext(options, kind, values, fn)`
 
-The usual cause is a build (typically SSR) that inlines part of the runtime into the bundle and resolves the rest from `node_modules`. Fix it in the bundler: either bundle the whole wooks/moost runtime, or keep all of it external — and keep every package that depends on it on the same side.
-:::
+Creates a context, sets the start values of the kind, and runs `fn` inside. It returns what `fn` returns.
 
-## Working with the EventContext
+| Option | |
+|---|---|
+| `logger` | required: an object with `info`, `warn`, `error` and `debug` |
+| `parent` | the context of the event that starts this one |
 
-### Reading and Writing Slots
+`createEventContext(options, fn)` does the same without a kind. Use it in tests only: such an event has no type and no start values, and [tracing](/wooks/observability) does not see it.
 
-```ts
-const ctx = current()
+### `run(ctx, fn)`
 
-// Explicit key — you set and get values manually
-ctx.set(myKey, value)
-const val = ctx.get(myKey)
+Runs `fn` with a context that you have already, for example from `new EventContext(options)`. It returns what `fn` returns.
 
-// Cached slot — computed lazily on first access
-const val = ctx.get(myCachedSlot) // runs the factory function once, caches result
-```
+## Event kinds
 
-### Checking Slots
-
-`ctx.has(accessor)` returns `true` if the slot has been set or computed — in this context or any parent. Use it to read optional state without triggering the "Key is not set" error:
-
-```ts
-const status = ctx.has(statusKey) ? ctx.get(statusKey) : 'pending'
-```
-
-### `key<T>(name)`
-
-Creates a named, typed slot for storing explicit values. You must `set` the value before `get`-ting it (otherwise an error is thrown).
-
-```ts
-import { key } from '@wooksjs/event-core'
-
-const userIdKey = key<string>('userId')
-
-// In context:
-ctx.set(userIdKey, '123')
-ctx.get(userIdKey) // '123'
-```
-
-### `cached<T>(fn)`
-
-Creates a lazily-computed slot. The factory function runs once per context on first access. The result is cached — subsequent calls return the same value.
-
-```ts
-import { cached } from '@wooksjs/event-core'
-
-const parsedUrl = cached((ctx) => new URL(ctx.get(requestUrlKey)))
-
-// In context:
-ctx.get(parsedUrl) // computes on first call, cached after
-ctx.get(parsedUrl) // returns cached result
-```
-
-If the factory throws, the error is cached and re-thrown on subsequent access. Circular dependencies are detected and throw immediately.
-
-### `cachedBy<K, V>(fn)`
-
-A parameterized version of `cached`. Maintains a `Map<K, V>` per context — one cached result per unique key argument.
-
-```ts
-import { cachedBy } from '@wooksjs/event-core'
-
-const parseCookieValue = cachedBy((name: string, ctx) => {
-  const cookie = ctx.get(reqKey).headers.cookie
-  // ... parse the cookie named `name`
-  return value
-})
-
-// In context:
-parseCookieValue('session')  // computed and cached for 'session'
-parseCookieValue('theme')    // computed and cached for 'theme'
-parseCookieValue('session')  // returns cached result
-```
-
-## Parent Contexts
-
-`EventContextOptions` accepts an optional `parent` context, forming a chain. This is how child events — workflow steps started from an HTTP request, or WebSocket messages tied to their upgrade request — transparently expose the parent's data:
-
-```ts
-const child = new EventContext({ logger, parent: parentCtx })
-```
-
-- `get()` reads through the chain — if a slot is not found locally, parent contexts are consulted.
-- `set()` writes to the nearest context in the chain that already holds the slot; if none does, the value is stored locally.
-- `has()` checks the whole chain.
-
-To bypass the chain, use the `*Own` variants, which operate on the current context only:
-
-```ts
-ctx.getOwn(myKey)        // ignores parents
-ctx.setOwn(myKey, value) // always stores locally
-ctx.hasOwn(myKey)        // true only if set/computed locally
-```
-
-See [HTTP Integration for workflows](/wf/http-integration) and [WebSocket composables](/wsapp/composables) for applied examples of parent-chain contexts.
-
-## Defining Event Kinds
-
-An `EventKind` declares the shape of an event — the named slots that must be seeded when the context is created.
+`defineEventKind(name, slots)` describes one kind of event: its name and the values it starts with.
 
 ```ts
 import { defineEventKind, slot } from '@wooksjs/event-core'
 
-const httpKind = defineEventKind('http', {
-  req: slot<IncomingMessage>(),
-  response: slot<HttpResponse>(),
-  requestLimits: slot<TRequestLimits | undefined>(),
+export const jobKind = defineEventKind('JOB', {
+  id: slot<string>(),
+  payload: slot<unknown>(),
 })
 ```
 
-Each property in the schema becomes a typed `Key` accessible via `kind.keys`:
+- `slot<T>()` gives a value its type.
+- `jobKind.keys.id` is the key for reading the value: `ctx.get(jobKind.keys.id)`.
+- When you create the event, the compiler checks that all values are there and have the right type.
+
+## Standard keys
+
+| Key | Value |
+|---|---|
+| `eventTypeKey` | the name of the event kind: `'http'`, `'CLI'`, `'WF'`, `'ws:connection'`, `'ws:message'`, or your own |
+| `routeParamsKey` | the parameters of the route. Read them with [`useRouteParams()`](/wooks/generic-wooks#userouteparams) |
 
 ```ts
-const req = ctx.get(httpKind.keys.req) // IncomingMessage
+import { eventTypeKey, tryGetCurrent } from '@wooksjs/event-core'
+
+export function isHttp() {
+  const ctx = tryGetCurrent()
+  return ctx?.has(eventTypeKey) === true && ctx.get(eventTypeKey) === 'http'
+}
 ```
 
-### Seeding with `ctx.seed()`
+## Load it only once
 
-When creating an event context for a specific kind, seed values are provided via `ctx.seed(kind, seeds)`:
-
-```ts
-ctx.seed(httpKind, {
-  req: incomingMessage,
-  response: httpResponse,
-  requestLimits: limits,
-})
-```
-
-This is typically done inside `createEventContext()` or inside an adapter's request handler.
-
-## Standard Keys
-
-`@wooksjs/event-core` exports two predefined keys available across all event types:
-
-- `routeParamsKey` — route parameters, written by `Wooks.lookup()`/`lookupHandlers()`/`applyRoute()` during routing and read by `useRouteParams()`.
-- `eventTypeKey` — the event kind name (`'http'`, `'CLI'`, `'WF'`, `'ws:connection'`, `'ws:message'`), set by `ctx.seed()`. Useful for detecting the current event type.
-
-```ts
-import { eventTypeKey } from '@wooksjs/event-core'
-
-const type = current().get(eventTypeKey) // e.g. 'http'
-```
-
-## Building Wooks
-
-### `defineWook<T>(factory)`
-
-The recommended way to create wooks. Wraps a factory function with per-context caching — the factory runs once per event context, and subsequent calls return the cached result.
-
-```ts
-import { defineWook } from '@wooksjs/event-core'
-
-export const useMyFeature = defineWook((ctx) => {
-  const req = ctx.get(httpKind.keys.req)
-
-  return {
-    getHeader: (name: string) => req.headers[name],
-    getMethod: () => req.method,
-  }
-})
-```
-
-Usage:
-
-```ts
-const { getHeader, getMethod } = useMyFeature()
-```
-
-The optional `ctx` parameter lets you pass an explicit context (useful in tests):
-
-```ts
-const result = useMyFeature(testCtx)
-```
-
-`defineWook` returns a `WookComposable<T>` — callable as `(ctx?) => T` — that also exposes a readonly `_slot` property: the underlying `Cached` slot. This is useful in advanced scenarios such as building slot-isolation lists for child contexts.
-
-## Best Practices
-
-1. **Use `defineWook` for wooks.** It handles caching automatically — your factory runs once per event, and the returned object is reused.
-
-2. **Use `cached` for derived data.** If a value can be computed from other context data, make it a `cached` slot rather than computing it in multiple places.
-
-3. **Use `key` for mutable state.** When you need to store values that change during event processing (e.g., a status field), use explicit keys.
-
-4. **Type everything.** All primitives are generic — `key<T>`, `cached<T>`, `slot<T>` — so consumers get full type safety with no casts.
-
-5. **Avoid accessing context outside event scope.** `current()` throws if called outside an active context. Guard with `tryGetCurrent()` when context may not be available.
+The context works only if the process has one copy of `@wooksjs/event-core`. The messages about this are explained in [Version and duplicate errors](/wooks/one-runtime).

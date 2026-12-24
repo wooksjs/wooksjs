@@ -99,6 +99,14 @@ const longDetailed = {
     'FindMyWay': 9283,
     'Express': 1148,
   },
+  'Two params + suffix': {
+    'ProstoRouter': 8177,
+    'Rou3 (compiled)': 32437,
+    'Hono (RegExpRouter)': 6973,
+    'Rou3': 7042,
+    'FindMyWay': 8157,
+    'Express': 962,
+  },
   'Four params': {
     'ProstoRouter': 6405,
     'Rou3 (compiled)': 29676,
@@ -122,6 +130,14 @@ const longDetailed = {
     'Rou3': 5714,
     'FindMyWay': 8853,
     'Express': 763,
+  },
+  'PUT with params': {
+    'ProstoRouter': 8310,
+    'Rou3 (compiled)': 33070,
+    'Hono (RegExpRouter)': 8463,
+    'Rou3': 6362,
+    'FindMyWay': 11061,
+    'Express': 826,
   },
   '404 not found': {
     'ProstoRouter': 12274,

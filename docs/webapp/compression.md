@@ -1,172 +1,121 @@
-# Response Compression
+# Compression
 
-Wooks HTTP can compress response bodies with brotli or gzip, picking the coding from the request's `Accept-Encoding` header. It is **off by default** — turn it on with the `compression` option of `createHttpApp`:
+Compressed answers are smaller and arrive faster. Wooks compresses with brotli or gzip, whichever the client accepts. It is off by default.
 
 ```ts
 import { createHttpApp } from '@wooksjs/event-http'
 
 const app = createHttpApp({ compression: true })
 
-app.get('/tasks', () => loadTasks()) // a 300 KB JSON list goes out as ~25 KB of brotli
+app.get('/orders', () => Array.from({ length: 500 }, (_, id) => ({ id, status: 'open' })))
 ```
 
-A response is compressed only when it is worth it and safe: a regular body (string, number, boolean, object, `Uint8Array`) of at least 1 KB with a compressible `Content-Type`. Everything else is sent exactly as before.
-
-## Content
-
-[[toc]]
+::: tip One layer only
+If your reverse proxy, your CDN or an Express middleware already compresses, leave this off.
+:::
 
 ## Options
 
-`compression: true` uses the defaults below. Pass an object to change any of them:
+Pass an object instead of `true`. Options that you leave out keep their defaults.
 
-```ts
-const app = createHttpApp({
-  compression: {
-    threshold: 2048,      // bytes
-    encodings: ['gzip'],  // never use brotli
-    gzipLevel: 5,
-  },
-})
-```
+| Option | Default | Meaning |
+|---|---|---|
+| `threshold` | `1024` | Bodies with fewer bytes are not compressed |
+| `encodings` | `['br', 'gzip']` | What the server may use. The order decides when the client likes both equally |
+| `brotliQuality` | `4` | `0` to `11`. Higher is smaller and slower. `11` is far slower: do not use it for answers that you compute for each request |
+| `gzipLevel` | `6` | `1` to `9`. Higher is smaller and slower |
+| `filter` | `isCompressibleType` | `(contentType, response) => boolean`: which types to compress |
 
-| Option | Default | Effect |
-|--------|---------|--------|
-| `threshold` | `1024` | Minimum body size in bytes (UTF-8). Smaller bodies are sent uncompressed. |
-| `encodings` | `['br', 'gzip']` | Codings the server may use. The client's q-values decide; this order breaks ties. |
-| `brotliQuality` | `4` | Brotli quality, `0`–`11`. |
-| `gzipLevel` | `6` | Gzip level, `1`–`9`. |
-| `filter` | `isCompressibleType` | `(contentType, response) => boolean` — decides which content types are compressed. Replaces the default check. |
-
-The default filter accepts `text/*` (except `text/event-stream`), JSON and `*+json`, XML and `*+xml`, JavaScript, `image/svg+xml`, NDJSON, WASM and form-urlencoded. To extend it rather than replace it, call the exported `isCompressibleType` from your filter:
+By default these types are compressed: `text/*` except `text/event-stream`, JSON, XML, JavaScript, SVG, GraphQL, NDJSON, WebAssembly, URL-encoded forms, and everything that ends in `+json` or `+xml`. Your own `filter` replaces this list. To add to it, call it:
 
 ```ts
 import { createHttpApp, isCompressibleType } from '@wooksjs/event-http'
 
 const app = createHttpApp({
   compression: {
-    filter: (type) => isCompressibleType(type) || type.startsWith('application/x-my-format'),
+    filter: (type) => isCompressibleType(type) || type === 'application/x-measurements',
   },
 })
 ```
 
-With `@moostjs/event-http`, pass the same option to the adapter: `new MoostHttp({ compression: true })`.
+## One answer
 
-## Per-response control
-
-`useResponse().setCompression()` overrides the app setting for one response:
+`setCompression()` changes the setting for the current answer:
 
 ```ts
-import { useResponse, useUrlParams } from '@wooksjs/event-http'
+import { createHttpApp, useResponse, useUrlParams } from '@wooksjs/event-http'
 
-app.get('/session', () => {
-  useResponse().setCompression(false) // carries a token next to reflected input — never compress
-  return { token, echo: useUrlParams().params().q }
+const app = createHttpApp({ compression: true })
+
+app.get('/search', () => {
+  useResponse().setCompression(false) // the token and the text of the user are in one body
+  return { csrfToken: 'k3J9…', query: useUrlParams().params().get('q') }
 })
 
 app.get('/report', () => {
-  useResponse().setCompression({ brotliQuality: 6 }) // compress harder, even if the app has compression off
-  return buildReport()
+  useResponse().setCompression({ brotliQuality: 6 })
+  return Array.from({ length: 365 }, (_, day) => ({ day, orders: day * 3 }))
 })
 ```
 
-| Value | Effect |
-|-------|--------|
-| `false` | Never compress this response. |
-| `true` | Compress with the app settings — or the defaults when the app has compression off. |
-| options object | Compress with these settings layered over the app settings (or the defaults). |
+| Value | |
+|---|---|
+| `false` | Do not compress |
+| `true` | Compress with the options of the app, or with the defaults if the app has compression off |
+| an object | The same, with these options changed |
 
-`useResponse().compression` returns the effective settings, or `false` when compression is off for this response.
+`useResponse().compression` gives the options in effect, or `false`.
 
-A `Cache-Control: no-transform` header also opts a response out (`setCacheControl({ noTransform: true })`).
+## Secrets next to user input {#security-breach}
 
-## What gets compressed
+::: warning BREACH
+The size of a compressed answer can give away a secret in it. This is possible when one body contains **both** a secret, such as a CSRF token or an API key, and text that somebody else can choose, such as a search term that you repeat.
 
-| Response | Compressed? |
-|----------|-------------|
-| Regular body ≥ `threshold` with a compressible type, client accepts `br` or `gzip` | Yes — `Content-Encoding` set, `Content-Length` is the compressed size |
-| Error responses (`HttpError`, thrown errors) | Yes, under the same rules — a large JSON or HTML error page is compressed |
-| Body below `threshold`, non-compressible type (`image/png`, `application/octet-stream`, …) | No |
-| `text/event-stream` | No |
-| `Content-Encoding` already set by the handler | No — never re-encoded |
-| `Cache-Control: no-transform` | No |
-| `HEAD` | Negotiated like GET — the same `Content-Encoding`, `Vary` and (weakened) `ETag` GET would send; no body is compressed and no `Content-Length` is sent next to an encoding |
-| `204`, `206`, `304`, `1xx` | No |
-| `Readable` stream or fetch `Response` body | No — sent as is |
-| [Programmatic `app.fetch()`](./fetch.md) / SSR local fetch | No — the caller is in-process |
-| No `Accept-Encoding`, `identity` only, or every supported coding at `q=0` | No |
+An attacker makes the browser of the victim send many requests with different texts. When the text repeats a part of the secret, the answer gets a little shorter. So they find out the secret piece by piece.
+:::
 
-### Accept-Encoding negotiation
+Turn compression off for such answers, as in `/search` above, or send the secret in an answer of its own. Pages rendered on the server often have both: a token in the page and the input of the user next to it. Lists and records without secrets are not affected.
 
-The coding with the highest client q-value wins; the `encodings` order breaks ties. `q=0` excludes a coding, `*` stands for every coding the client did not list.
+## What is never compressed
 
-| `Accept-Encoding` | Result (default `encodings`) |
-|-------------------|------------------------------|
+- a [stream](./streaming), also a [static file](./static), and a `Response` that you return
+- a body without a `Content-Type`, for example a `Buffer` for which you have not set one
+- an answer that already has a `Content-Encoding`: it is sent as it is
+- an answer with `Cache-Control: no-transform`
+- the statuses `204`, `206` and `304`
+- an answer to [`app.request()` or `app.fetch()`](./fetch), because it stays in the process
+
+Error answers are compressed by the same rules as all others.
+
+If compression fails, the error is logged and the body is sent uncompressed.
+
+## What changes in the headers
+
+- **`Vary: Accept-Encoding`** is added to each answer that could have been compressed, even if this client got the plain body. It is added to a `Vary` that is already there.
+- **`Content-Length`** is the compressed size.
+- **`ETag`** becomes weak: `"v1"` is sent as `W/"v1"`. A `304` still works. For writes with `If-Match`, turn compression off: see [Keep the tag strong](./lost-updates#keep-the-tag-strong).
+- **`HEAD`** gets the headers that `GET` would send, but no `Content-Length` when the body would be compressed.
+
+## Which encoding a client gets
+
+The one with the highest `q` in its `Accept-Encoding`, and with equal values the first one of `encodings`. `q=0` excludes one, and `*` stands for all that the header does not name.
+
+| `Accept-Encoding` | Result |
+|---|---|
 | `gzip, deflate, br` | `br` |
 | `br;q=0.5, gzip` | `gzip` |
 | `*` | `br` |
 | `*;q=0, gzip` | `gzip` |
-| `identity` / `deflate` / missing | uncompressed |
+| `identity`, `deflate`, or no header | not compressed |
 
-The same logic is exported as `negotiateEncoding(acceptEncoding, supported)` for code that serves bodies outside the response pipeline (e.g. a custom SSR handler).
+`negotiateEncoding(header, ['br', 'gzip'])` uses the same rules in code of your own, for example for files that you compressed in advance. It returns `undefined` if none fits.
 
-### Headers
+## Large answers and busy servers
 
-- **`Vary: Accept-Encoding`** is added to every response that qualifies for compression — also when this particular client got the uncompressed body, and on a `304`. It is merged into an existing `Vary` (`Vary: Origin` becomes `Origin, Accept-Encoding`); `Vary: *` is left alone.
-- **`Content-Length`** is the size of the bytes on the wire.
-- **`ETag`**: a strong `ETag` you set yourself is weakened (`"v1"` → `W/"v1"`) on compressed responses, because the encoded bytes differ from the identity body. Weak ETags are kept as they are.
+- If many requests get the same object, use [`prerenderJson()`](./prerendered-json). Its text is compressed once for each encoding.
+- Compression does not block other requests. It runs on the thread pool of Node.js, which has 4 threads and is also used for files, DNS lookups and some of `crypto`. If they become the bottleneck, set the environment variable `UV_THREADPOOL_SIZE` to a higher number.
 
-## Pre-serialized JSON
+## Next
 
-Bodies registered with [`prerenderJson()`](./composables/response.md#pre-serialized-json-etag) are compressed **once per coding** and the compressed bytes are kept with the registration. Later responses — including concurrent ones that arrive while the first compression is still running — reuse those bytes, so a cached envelope costs about the same compressed or not.
-
-The weak `ETag` from `prerenderJson(obj, { etag: true })` is shared by the brotli, gzip and identity variants (valid for weak validators), and the `304` path is unchanged. Each coding adds roughly 10 % of the JSON size to the registration's memory.
-
-## Security: BREACH
-
-Compression leaks information through the response size. If a response body contains a **secret** (CSRF token, API key, session token) **and** text an attacker can influence (a reflected query parameter, a search term), an attacker who can make the victim's browser send many requests can recover the secret byte by byte from the compressed lengths (the BREACH attack).
-
-- Turn compression off for such responses with `setCompression(false)`, or keep secrets and reflected input in separate responses.
-- Be careful with server-rendered HTML that embeds a CSRF token or session state next to user input.
-- Plain data responses (lists, records, metadata) without secrets are not affected.
-
-## Performance
-
-- Compression runs on Node's libuv threadpool (`zlib` async API) and never blocks the event loop. The threadpool has 4 threads by default and is shared with `fs`, `dns.lookup` and `crypto`; on busy servers with compression enabled consider raising `UV_THREADPOOL_SIZE`.
-- Responses that do not qualify (small bodies, excluded types, compression off) take the same synchronous path as without compression.
-- Rough costs for a 300 KB JSON body on one core: brotli-4 ≈ 3–4 ms (→ ~24 KB), gzip-6 ≈ 3 ms (→ ~22 KB); a `prerenderJson` body is compressed once and then served from memory. Keep `brotliQuality` at 4–5 for dynamic responses — quality 11 is hundreds of times slower and only suitable for build-time precompression.
-- A compression failure is logged and the body is sent uncompressed.
-
-## Do / Don't
-
-**Do:**
-- Enable compression for APIs that return large JSON or text (lists, reports, schemas).
-- Use `prerenderJson` for large bodies that many requests share — they are compressed only once.
-- Opt out with `setCompression(false)` for responses that mix secrets with reflected input.
-
-**Don't:**
-- Enable compression here *and* in a reverse proxy or an Express/connect `compression()` middleware — pick one layer.
-- Set `Content-Encoding` yourself unless the body really is encoded — it disables compression for that response and is sent as is.
-- Expect streams, SSE or fetch `Response` bodies to be compressed — compress them yourself or at the proxy.
-
-## API
-
-```ts
-createHttpApp({ compression?: boolean | THttpCompressionOptions })
-
-interface THttpCompressionOptions {
-  threshold?: number                       // default 1024
-  encodings?: Array<'br' | 'gzip'>         // default ['br', 'gzip']
-  brotliQuality?: number                   // default 4
-  gzipLevel?: number                       // default 6
-  filter?: (contentType: string, response: HttpResponse) => boolean // default isCompressibleType
-}
-```
-
-| Export | Description |
-|--------|-------------|
-| `HttpResponse.setCompression(value: boolean \| THttpCompressionOptions): this` | Per-response override (see [Per-response control](#per-response-control)). |
-| `HttpResponse.compression: TResolvedHttpCompression \| false` | Effective settings for this response (all options filled in), or `false`. |
-| `negotiateEncoding(acceptEncoding, supported): string \| undefined` | Picks a coding from an `Accept-Encoding` header value; `undefined` = send uncompressed. |
-| `isCompressibleType(contentType): boolean` | The default `filter`. |
-| `THttpCompressionEncoding` | `'br' \| 'gzip'`. |
+- [Caching and 304](./caching)
+- [Serialize a large answer once](./prerendered-json)

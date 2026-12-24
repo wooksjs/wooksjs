@@ -1,177 +1,198 @@
 # Testing
 
-`@wooksjs/event-ws` provides test context utilities that let you run handler logic in isolation — without a real WebSocket connection or HTTP server.
+Start the app on a free port and talk to it with a client. This tests everything together: the upgrade route, handlers, rooms and errors. The examples use [Vitest](https://vitest.dev) and need Node.js 22 or newer.
 
-[[toc]]
+```bash
+npm install -D vitest
+npm install wooks @wooksjs/ws-client
+```
 
-::: warning Adapter required for some composables
-`useWsRooms()` and `useWsServer()` require a constructed `WooksWs` adapter even in tests — construct one once in test setup:
+## Test the app
+
+Create the app in a function, and start the server in another file:
 
 ```ts
-import { beforeAll } from 'vitest'
+// app.ts
+import { createHttpApp } from '@wooksjs/event-http'
+import { createWsApp, useWsMessage, useWsRooms, WsError } from '@wooksjs/event-ws'
+import { Wooks } from 'wooks'
+
+export function createApp() {
+  const http = createHttpApp({}, new Wooks()) // a router of its own
+  const ws = createWsApp(http)
+  http.upgrade('/ws', () => ws.upgrade())
+  ws.onMessage('join', '/chat/:room', () => useWsRooms().join())
+  ws.onMessage('say', '/chat/:room', () => {
+    const { data } = useWsMessage<{ text: string }>()
+    if (!data?.text) throw new WsError(400, 'Say something')
+    useWsRooms().broadcast('said', data)
+  })
+  return { http, ws }
+}
+```
+
+```ts
+// app.spec.ts
+import type { AddressInfo } from 'node:net'
+import { createWsClient, type WsClient } from '@wooksjs/ws-client'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { createApp } from './app.ts'
+
+const { http, ws } = createApp()
+const clients: WsClient[] = []
+let url = ''
+
+beforeAll(async () => {
+  await http.listen(0) // 0: any free port
+  url = `ws://localhost:${(http.getServer()!.address() as AddressInfo).port}/ws`
+})
+
+afterAll(async () => {
+  clients.forEach((client) => client.close())
+  ws.close()
+  await http.close()
+})
+
+async function connect() {
+  const client = createWsClient(url)
+  clients.push(client)
+  await new Promise<void>((resolve) => client.onOpen(resolve))
+  return client
+}
+
+it('sends a message to the others in the room', async () => {
+  const [ada, bob] = [await connect(), await connect()]
+  await ada.call('join', '/chat/general')
+  await bob.call('join', '/chat/general')
+  const heard = new Promise((resolve) => ada.on('said', '/chat/general', (m) => resolve(m.data)))
+
+  await bob.call('say', '/chat/general', { text: 'Hi' })
+  expect(await heard).toEqual({ text: 'Hi' })
+})
+
+it('refuses an empty message', async () => {
+  const ada = await connect()
+  await expect(ada.call('say', '/chat/general')).rejects.toMatchObject({ code: 400 })
+})
+```
+
+- Close the clients and the server at the end. Vitest stops without that, but other test runners, such as `node --test`, wait as long as something is open.
+- Begin to listen (`ada.on`) before the other client sends.
+
+## Test a refused connection
+
+A browser adds the cookie and the `Origin` by itself. In a test you add them: unlike the one of a browser, the `WebSocket` of Node.js takes headers. This tests the [login](./login) of an upgrade route:
+
+```ts
+// login.spec.ts
+import type { AddressInfo } from 'node:net'
+import { createHttpApp, HttpError, useCookies, useHeaders } from '@wooksjs/event-http'
 import { createWsApp } from '@wooksjs/event-ws'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { Wooks } from 'wooks'
 
-beforeAll(() => {
-  createWsApp()
-})
-```
-:::
-
-`useWsConnection()` works on a test context without an adapter; its `send()` and `close()` go to a mock socket and do nothing.
-
-## Test Utilities
-
-### prepareTestWsMessageContext
-
-Creates a message context runner for testing `onMessage` handlers. Returns a function that executes a callback inside the context.
-
-```ts
-import { prepareTestWsMessageContext, useWsMessage, useWsConnection } from '@wooksjs/event-ws'
-
-const run = prepareTestWsMessageContext({
-  event: 'message',
-  path: '/chat/general',
-  data: { text: 'hello', from: 'Alice' },
-  messageId: 42,
+const http = createHttpApp({}, new Wooks())
+const ws = createWsApp(http)
+http.upgrade('/ws', () => {
+  if (useHeaders().origin !== 'https://chat.example.com') throw new HttpError(403)
+  if (useCookies().getCookie('sid') !== 's-ada') throw new HttpError(401)
+  ws.upgrade()
 })
 
-run(() => {
-  const { data, id, path, event } = useWsMessage<{ text: string; from: string }>()
-  expect(data.text).toBe('hello')
-  expect(data.from).toBe('Alice')
-  expect(id).toBe(42)
-  expect(path).toBe('/chat/general')
-  expect(event).toBe('message')
+beforeAll(() => http.listen(0))
+afterAll(async () => {
+  ws.close()
+  await http.close()
 })
-```
 
-#### Options
-
-```ts
-interface TTestWsMessageContext {
-  event: string                                  // Required: event type
-  path: string                                   // Required: message path
-  data?: unknown                                 // Message payload
-  messageId?: string | number                    // Correlation ID
-  rawMessage?: Buffer | string                   // Raw message data
-  id?: string                                    // Connection ID (default: 'test-conn-id')
-  params?: Record<string, string | string[]>     // Route params
-  parentCtx?: EventContext                       // Optional parent (HTTP) context
+function tryToConnect(headers: Record<string, string>) {
+  const { port } = http.getServer()!.address() as AddressInfo
+  return new Promise<string>((resolve) => {
+    const socket = new WebSocket(`ws://localhost:${port}/ws`, { headers } as never)
+    socket.onopen = () => {
+      socket.close()
+      resolve('connected')
+    }
+    socket.onerror = () => resolve('refused')
+  })
 }
-```
 
-### prepareTestWsConnectionContext
-
-Creates a connection context runner for testing `onConnect` / `onDisconnect` handlers.
-
-```ts
-import { prepareTestWsConnectionContext, useWsConnection } from '@wooksjs/event-ws'
-
-const run = prepareTestWsConnectionContext({
-  id: 'test-connection-123',
-})
-
-run(() => {
-  const { id } = useWsConnection()
-  expect(id).toBe('test-connection-123')
+it('takes only our own page with a login', async () => {
+  const origin = 'https://chat.example.com'
+  const cookie = 'sid=s-ada'
+  expect(await tryToConnect({ origin, cookie })).toBe('connected')
+  expect(await tryToConnect({ origin })).toBe('refused')
+  expect(await tryToConnect({ origin: 'https://evil.example', cookie })).toBe('refused')
 })
 ```
 
-#### Options
+To use `createWsClient()` with such headers, replace the global `WebSocket` in the test: the client takes the one that it finds there.
 
 ```ts
-interface TTestWsConnectionContext {
-  id?: string                                    // Connection ID (default: 'test-conn-id')
-  params?: Record<string, string | string[]>     // Route params
-  parentCtx?: EventContext                       // Optional parent (HTTP) context
+import { vi } from 'vitest'
+
+const headers = { origin: 'https://chat.example.com', cookie: 'sid=s-ada' }
+
+vi.stubGlobal(
+  'WebSocket',
+  class extends WebSocket {
+    constructor(url: string) {
+      super(url, { headers } as never)
+    }
+  },
+)
+```
+
+## Test a function without a server
+
+A function that uses `useWsMessage()` or `useWsConnection()` needs a message around it. `prepareTestWsMessageContext()` makes one:
+
+```ts
+// read-message.spec.ts
+import { prepareTestWsMessageContext, useRouteParams, useWsMessage } from '@wooksjs/event-ws'
+import { expect, it } from 'vitest'
+
+function readMessage() {
+  const { data } = useWsMessage<{ text: string }>()
+  return { room: useRouteParams<{ room: string }>().get('room'), text: data.text.trim() }
 }
-```
 
-## Testing with Route Params
-
-```ts
-const run = prepareTestWsMessageContext({
-  event: 'message',
-  path: '/chat/general',
-  data: { text: 'hello' },
-  params: { room: 'general' },
-})
-
-run(() => {
-  const { get } = useRouteParams<{ room: string }>()
-  expect(get('room')).toBe('general')
+it('reads the room and the text', () => {
+  const run = prepareTestWsMessageContext({
+    event: 'say',
+    path: '/chat/general',
+    params: { room: 'general' },
+    data: { text: ' Hi ' },
+  })
+  expect(run(readMessage)).toEqual({ room: 'general', text: 'Hi' })
 })
 ```
 
-## Testing with HTTP Parent Context
+`prepareTestWsConnectionContext()` does the same for code of `onConnect` and `onDisconnect`. All options are in the [API](./api#tests).
 
-To test composables that read from the HTTP upgrade request (like `useCookies()`, `useHeaders()`), provide a parent context:
+- Nothing is sent: `send()` and `close()` of the connection do nothing.
+- `useWsRooms()` and `useWsServer()` throw `No active WooksWs adapter`, unless you have called `createWsApp()` before.
+
+If the function also reads the HTTP request, create that first and pass it as the parent:
 
 ```ts
+// whoami.spec.ts
 import { current } from '@wooksjs/event-core'
 import { prepareTestHttpContext, useCookies } from '@wooksjs/event-http'
 import { prepareTestWsMessageContext } from '@wooksjs/event-ws'
+import { expect, it } from 'vitest'
 
-// Create an HTTP context to act as the parent
-const httpRun = prepareTestHttpContext({
-  url: '/ws',
-  method: 'GET',
-  headers: { cookie: 'session=abc123' },
-})
+const whoami = () => useCookies().getCookie('sid')
 
-httpRun(() => {
-  // Create a WS message context with the current (HTTP) context as parent
-  const wsRun = prepareTestWsMessageContext({
-    event: 'query',
-    path: '/me',
-    parentCtx: current(),
-  })
-
-  wsRun(() => {
-    // HTTP composables resolve through the parent chain
-    const { getCookie } = useCookies()
-    expect(getCookie('session')).toBe('abc123')
-  })
+it('reads the cookie of the connection', () => {
+  const request = prepareTestHttpContext({ url: '/ws', headers: { cookie: 'sid=s-ada' } })
+  const parentCtx = request(() => current())
+  const run = prepareTestWsMessageContext({ event: 'ask', path: '/me', parentCtx })
+  expect(run(whoami)).toBe('s-ada')
 })
 ```
 
-## Example: Testing a Message Handler
+## Next
 
-```ts
-import { describe, it, expect } from 'vitest'
-import { prepareTestWsMessageContext, useWsMessage, WsError } from '@wooksjs/event-ws'
-
-// The handler under test
-function joinHandler() {
-  const { data } = useWsMessage<{ name: string }>()
-  if (!data?.name) {
-    throw new WsError(400, 'Name is required')
-  }
-  return { joined: true, name: data.name }
-}
-
-describe('join handler', () => {
-  it('returns joined status', () => {
-    const run = prepareTestWsMessageContext({
-      event: 'join',
-      path: '/chat/general',
-      data: { name: 'Alice' },
-      messageId: 1,
-    })
-
-    const result = run(() => joinHandler())
-    expect(result).toEqual({ joined: true, name: 'Alice' })
-  })
-
-  it('throws on missing name', () => {
-    const run = prepareTestWsMessageContext({
-      event: 'join',
-      path: '/chat/general',
-      data: {},
-      messageId: 2,
-    })
-
-    expect(() => run(() => joinHandler())).toThrow(WsError)
-  })
-})
-```
+- [Log in users](./login): the check that is tested above.
+- [Client](./client)

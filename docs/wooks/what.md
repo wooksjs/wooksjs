@@ -1,101 +1,67 @@
-# What is Wooks?
+# What is Wooks
 
-Wooks is a TypeScript-first event-processing framework for Node.js built around one idea: **event context should be a first-class citizen**.
+Wooks is a TypeScript library for server-side apps. You write a function for each HTTP request, WebSocket message, command in the terminal or step of a workflow. Inside, and in everything it calls, you get the data of that event by calling a function.
 
-The name comes from **w**(eb) (h)**ooks** — but the concept goes far beyond HTTP. Wooks handles HTTP requests, CLI commands, WebSocket messages, workflows, and custom event types through a single architecture.
-
-## The Problem
-
-When you handle an HTTP request, you need context — route params, body, cookies, auth, user info, IP address. As your app grows, so does the pile of context you need per event.
-
-Traditional frameworks bolt context onto a mutable `req` or `event` object — untyped, eagerly computed, middleware-order dependent. See [Why Wooks?](/wooks/why) for the full comparison.
-
-Wooks was built to solve this.
-
-## The Solution: Typed Event Context
-
-Wooks gives every event — HTTP request, CLI command, workflow step — a **typed context** with built-in support for lazy computation and automatic caching.
-
-The API feels natural: call `useRequest()`, `useBody()`, or `useAuthorization()` from anywhere in your code. No passing `req` around, no `event` threading. These composable functions read from the current event's context automatically, thanks to `AsyncLocalStorage`.
-
-## What is a Wook?
-
-A **wook** is a composable function for the backend — inspired by Vue's Composition API. Call it inside any event handler and get back typed, per-event data. No arguments needed, no event object to pass around.
+## A complete app
 
 ```ts
-const { params, get } = useRouteParams<{ id: string }>()
-const logger = useLogger()
-logger.info('Processing event for', get('id'))
+// app.ts
+import { defineWook } from '@wooksjs/event-core'
+import { createHttpApp, HttpError, useCookies } from '@wooksjs/event-http'
+
+const sessions = new Map([['s1', 'ada']])
+const orders = [{ id: 1, owner: 'ada', product: 'Keyboard' }]
+
+// your own function for the current user
+const useUser = defineWook(() => {
+  const name = sessions.get(useCookies().getCookie('sid') ?? '')
+  if (!name) throw new HttpError(401)
+  return { name }
+})
+
+function myOrders() {
+  return orders.filter((order) => order.owner === useUser().name)
+}
+
+const app = createHttpApp()
+app.get('/orders', () => myOrders())
+app.listen(3000)
 ```
 
-Wooks are lazy — nothing is parsed or computed until you actually call one.
+`GET /orders` with the cookie `sid=s1` answers with Ada's orders, without it with status 401.
 
-Under the hood, each wook reads from an `EventContext` propagated via `AsyncLocalStorage`. You never see it directly, but it's why wooks work anywhere in the call stack, through any number of `await` boundaries — just like Vue composables work anywhere inside `setup()`.
+Nobody passes the request to `myOrders()`. It calls `useUser()`, which knows which request is running, also when many run at the same time. The cookie is read once per request, however many orders there are, and in a route that never asks for the user it is not read at all.
 
-## `defineWook`
+Functions like `useCookies()` and `useUser()` are called **composables**. If you know the composables of Vue, this is the same idea for events on a server. `defineWook()` has the project's own word for them: a *wook*, from "web" and "hook".
 
-Every built-in wook is created with `defineWook` — and yours can be too:
+To build an app step by step, follow the [Quick Start](/wooks/quick-start).
 
-```ts
-import { defineWook, key } from '@wooksjs/event-core'
+## What it does for you
 
-const itemsKey = key<string[]>('items')
+- **Finds your function** by the path of the request, message or command ([routing](/webapp/routing)).
+- **Gives you the data of the event** when you ask for it: headers, cookies, body, options of a command.
+- **Sends the answer**: what you return, or the error you throw.
+- **Remembers results** for one event, in [composables of your own](/wooks/custom-composables) too.
 
-export const useItems = defineWook((ctx) => ({
-  getItems: () => ctx.has(itemsKey) ? ctx.get(itemsKey) : [],
-  setItems: (items: string[]) => ctx.set(itemsKey, items),
-}))
-```
+## What it is not
 
-The factory runs once per event. After that, every call to `useItems()` within the same event returns the cached result. This is the same mechanism behind every built-in wook in the framework.
+- **No controllers and no dependency injection.** [Moost](https://moost.org) adds them on top of Wooks.
+- **No check of your data.** The type you give to `parseBody<T>()` is not verified at run time.
+- **Not a database layer and not a UI framework.** Use any library you like.
 
-## Context Primitives
+## Packages
 
-The whole context system is built on a handful of simple primitives:
+| Package | What it does |
+|---|---|
+| [`@wooksjs/event-http`](/webapp/) | HTTP server |
+| [`@wooksjs/http-body`](/webapp/body) | reads request bodies and uploaded files |
+| [`@wooksjs/http-static`](/webapp/static) | sends files |
+| [`@wooksjs/http-proxy`](/webapp/proxy) | passes requests on to another server |
+| [`@wooksjs/event-ws`](/wsapp/) | WebSocket server |
+| [`@wooksjs/ws-client`](/wsapp/client) | WebSocket client for the browser and Node.js |
+| [`@wooksjs/event-cli`](/cliapp/) | command-line apps |
+| [`@wooksjs/event-wf`](/wf/) | workflows that can pause and continue later |
+| [`@wooksjs/event-core`](/wooks/custom-composables) | composables and [event kinds](/wooks/advanced/wooks-adapter) of your own |
+| `wooks` | the [router](/wooks/shared-router) that several apps can share |
 
-| Primitive | What it does |
-|-----------|-------------|
-| `key<T>(name)` | A writable typed slot — `set` and `get` values explicitly |
-| `cached<T>(fn)` | A read-only slot — computed lazily on first access, cached for the event lifetime |
-| `cachedBy<K, V>(fn)` | Like `cached`, but keyed — one cached result per unique argument |
-| `defineEventKind(name, slots)` | Declares a named event schema with typed seed slots |
-| `defineWook(factory)` | Creates a wook with per-event caching |
-
-No string-keyed stores, no `Object.defineProperty` magic. Under the hood it's a flat `Map` with compile-time type safety layered on top.
-
-## Event Lifecycle
-
-Every interaction in Wooks follows the same simple flow:
-
-1. Create an `EventContext`
-2. Seed it with event-specific data
-3. Look up and run handlers
-4. Wooks pull data from context on demand
-
-This is the same regardless of event type — HTTP, CLI, workflow, or anything custom. You can define your own event kinds with `defineEventKind` and build adapters that follow the same pattern. Wooks that depend only on shared context work across all event types unchanged.
-
-## Domain Adapters
-
-Wooks ships with adapters for the most common event types:
-
-- **[HTTP](/webapp/)** (`@wooksjs/event-http`) — Web servers and REST APIs with request/response wooks, body parsing, static files, and reverse proxy.
-- **[WebSocket](/wsapp/)** (`@wooksjs/event-ws` + `@wooksjs/ws-client`) — Real-time servers with routed message handlers, rooms, and a zero-dependency client with RPC and reconnection.
-- **[CLI](/cliapp/)** (`@wooksjs/event-cli`) — Command-line tools with option/argument wooks, auto-generated help, and the same routing engine as HTTP.
-- **[Workflows](/wf/)** (`@wooksjs/event-wf`) — Multi-step pipelines with step/flow wooks, input handling, and pause/resume.
-
-You can also [build your own adapter](/wooks/advanced/wooks-adapter) for any event-driven scenario.
-
-## Package Structure
-
-| Package | Role |
-|---------|------|
-| @wooksjs/event-core | Context primitives: `key`, `cached`, `defineWook`, `defineEventKind` |
-| [@prostojs/router](https://github.com/prostojs/router) | Standalone router ([benchmarks](/benchmarks/router)) |
-| @wooksjs/event-http | HTTP adapter, request/response wooks ([benchmarks](/benchmarks/wooks-http)) |
-| @wooksjs/event-ws | WebSocket adapter, connection/message/rooms wooks |
-| @wooksjs/ws-client | WebSocket client (browser + Node) |
-| @wooksjs/event-cli | CLI adapter, option/argument wooks |
-| @wooksjs/event-wf | Workflow adapter, step/flow wooks |
-| @wooksjs/http-body | Body parser wook |
-| @wooksjs/http-static | Static file serving |
-| @wooksjs/http-proxy | Reverse proxy wook |
+Install each package that you import. With pnpm, an import of a package that only came along with another one fails.

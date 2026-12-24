@@ -1,64 +1,108 @@
-# Command Options
-<span class="cli-header"><span class="cli-path">/cliapp</span><span class="cli-invite">$</span> wooks cli --options<span class="cli-blink">|</span></span>
+# Options
 
-Wooks CLI supports handling options in your CLI commands.
-Options are typically defined with a double hyphen (`--`) or a single hyphen (`-`) prefix and can have an associated value.
+An option is a word with one or two dashes, such as `--region=eu` or `-d`. Its place does not matter. `useCliOption()` reads it:
 
-To define options in Wooks CLI, you can use the options property when registering your command. Here's an example:
+```ts
+import { createCliApp, useCliOption, useRouteParams } from '@wooksjs/event-cli'
 
-```js
-import { useCliOption } from '@wooksjs/event-cli'
+const app = createCliApp()
 
-app.cli('my-command', {
+app.cli('deploy/:env', {
   options: [
-    // Define the "--project" option with a shortcut as "-p"
-    { keys: ['project', 'p'] },
+    { keys: ['region', 'r'], description: 'Region to deploy to', value: '<eu>' },
+    { keys: ['dry-run', 'd'], description: 'Only show what would happen' },
   ],
   handler: () => {
-    const project = useCliOption('project');
-    return 'my command option project = ' + project;
+    const env = useRouteParams().get('env')
+    const region = useCliOption('region') ?? 'eu'
+    return `${useCliOption('dry-run') ? 'Would deploy' : 'Deploying'} to ${env} in ${region}`
   },
-});
+})
+
+app.run(undefined, {
+  boolean: ['dry-run', 'd'], // take no value
+  string: ['region', 'r'], // always text
+})
 ```
 
-With the above command configuration, you can execute the command as follows:
 ```bash
-node your-script.js my-command --project=test
-```
-Alternatively, you can use the shortcut for `project` option:
-```bash
-node your-script.js my-command -p=test
+my-cli deploy staging --region us   # Deploying to staging in us
+my-cli deploy -d staging -r=us      # Would deploy to staging in us
 ```
 
-This will trigger the CLI command with the `project` option set to `"test"` and log the result to the console.
+There are two lists, and they do different things:
 
-## Reading All Options
+- **`options` of the command** gives an option its names. `useCliOption('region')` finds `-r` only if both are listed here. The list is also printed by [`--help`](./cli-help). An option that is not listed can be read by the name that was typed.
+- **The second argument of `run()`** tells how the words are read. It counts for all commands. List the short names here too.
 
-`useCliOptions()` returns the full parsed-flags object, including the positional arguments in `_`:
+::: warning Name every flag in `boolean`
+A flag is an option without a value. If it is not in `boolean`, it takes the next word: in `deploy -d staging`, the word `staging` becomes the value of `-d`, and the command has no argument.
+:::
 
-```js
-import { useCliOptions } from '@wooksjs/event-cli'
+## What you get
 
-app.cli('my-command/:arg?', {
-  handler: () => {
-    const flags = useCliOptions()
-    // node your-script.js my-command extra --project=test -v
-    // flags = { _: ['my-command', 'extra'], project: 'test', v: true }
-    return JSON.stringify(flags)
+| Typed | `useCliOption()` gives |
+|---|---|
+| `--region=us`, `--region us`, `-r=us`, `-r us` | `'us'` |
+| `--dry-run` | `true` |
+| `--no-dry-run` | `false` |
+| `-abc` | `true` for each of `a`, `b` and `c` |
+| `--id=007` | the number `7`. If `id` is in `string`: `'007'` |
+| `--tag a --tag b` | an array: `['a', 'b']` |
+| `--region` without a value | `true`. If `region` is in `string`: `''` |
+| nothing | `undefined`. If the option is in `boolean`: `false` |
+
+Everything that looks like a number becomes one, unless it is in `string`. So put ids, versions and names into `string`, and convert a number yourself:
+
+```ts
+import { useCliOption } from '@wooksjs/event-cli'
+
+export function readPort() {
+  const port = Number(useCliOption('port') ?? 3000)
+  if (!(port > 0)) throw new Error('--port needs a number')
+  return port
+}
+```
+
+Nothing checks the values for you.
+
+::: tip Set defaults in the handler
+Write `useCliOption('region') ?? 'eu'`. With `default: { region: 'eu' }` in `run()`, an option that is typed as `-r us` would lose against the default of `--region`.
+:::
+
+## All options at once
+
+`useCliOptions()` returns everything that was typed. The words without a dash are in `_`. For `my-cli deploy staging -r us` it is:
+
+```json
+{ "_": ["deploy", "staging"], "dry-run": false, "d": false, "r": "us" }
+```
+
+The names are as typed: here `r` is set and `region` is not. Everything after `--` belongs to `_`.
+
+## Refuse unknown options
+
+An option that nobody reads is ignored. That can hurt: `--dry-rn` with a typing mistake deploys for real. With `unknown` you can refuse every option that is not in one of the two lists of `run()`:
+
+```ts
+import { createCliApp } from '@wooksjs/event-cli'
+
+const app = createCliApp()
+
+app.run(undefined, {
+  boolean: ['dry-run', 'd', 'help'],
+  string: ['region', 'r'],
+  unknown: (word: string) => {
+    if (!word.startsWith('-')) return true // a command or an argument
+    console.error(`Unknown option: ${word}`)
+    process.exit(1)
   },
-});
+})
 ```
 
-## Parsing Behavior
+`run()` passes this object to [minimist](https://www.npmjs.com/package/minimist), which has a few more settings.
 
-Options are parsed with [minimist](https://www.npmjs.com/package/minimist). To customize parsing (`string`, `boolean`, `alias`, `default`, ...), pass minimist options as the second argument of `run()`:
+## Next
 
-```js
-app.run(undefined, { boolean: ['verbose'], alias: { v: 'verbose' } })
-```
-
-minimist turns a numeric-looking option value into a number (`--id=007` gives `7`); list the option in `string` to keep it as typed. Positional arguments (`_`) are always strings.
-
-## Gotchas
-
--   `useCliOption('project')` resolves synonyms (e.g., `-p` for `--project`) only when the option is declared in the command's `options` metadata (see [Command Usage (Help) — Options](/cliapp/cli-help#options)). For undeclared options it looks up the raw flag name only.
+- [Help](./cli-help)
+- [Testing](./testing)

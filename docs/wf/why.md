@@ -1,90 +1,65 @@
-# Why Workflows?
+# Why Workflows
 
-## The Problem
+Some processes cannot run from start to end in one go: they wait for people, and their order depends on the answers. This page says what goes wrong without a workflow, and when another tool is the better choice.
 
-Consider a login flow. At first glance it seems simple — the user enters credentials, you verify them, done. But real login flows branch:
+## The problem
+
+Take a login. A password, and you are in. Then the exceptions come:
 
 ```
-login → MFA → done
-login → forgot password → email sent → resume from email → new password → MFA? → done
-login → password expired → new password → MFA → done
+login → code from the phone → done
+login → password expired → new password → code from the phone → done
+login → forgotten password → email → new password → code from the phone → done
 ```
 
-Now try to implement this with plain code. You'll end up with something like:
+Each request brings only one answer. So the server has to know where the user is, and what comes next. Usually this knowledge ends up in flags:
 
 ```ts
-if (needsMfa && !mfaCompleted) { ... }
-if (passwordExpired && !newPasswordSet) { ... }
-if (forgotPassword && emailSent && !resumedFromEmail) { ... }
-if (forgotPassword && resumedFromEmail && newPasswordSet && needsMfa) { ... }
+if (needsCode && !codeChecked) { … }
+if (passwordExpired && !newPasswordSet) { … }
+if (forgotPassword && emailSent && !cameFromEmail) { … }
 ```
 
-Every new branch adds more boolean flags. The flags interact in ways that are hard to reason about. Six months later, nobody remembers what combination of `passwordExpired + mfaCompleted + resumedFromEmail` actually means or which edge cases are covered.
+- **Nobody sees the process.** The order of the steps is spread over routes and conditions.
+- **Each new branch touches the old ones.** A forgotten combination of flags is a way around the login.
+- **Waiting is written by hand** every time: store something, find it again, check that it has not expired or been used.
 
-This isn't unique to login flows. The same problem appears in:
+The same happens in a checkout, a sign-up, an approval or a setup wizard.
 
-- **Onboarding wizards** — different steps depending on user type, plan, or region
-- **Checkout processes** — shipping, billing, promo codes, each with their own validation and fallback paths
-- **Approval chains** — requests that bounce between reviewers, require revisions, escalate, or time out
-- **Setup wizards** — conditional configuration steps where earlier choices determine later options
+## What is different
 
-The common thread: **multi-step processes with conditional paths and external input**. As these grow, ad-hoc state management becomes the bottleneck — not the business logic itself, but keeping track of *where you are* and *what should happen next*.
-
-## What Goes Wrong Without a Framework
-
-**State becomes implicit.** Instead of a clear "you are on step 3 of 5", state is scattered across flags, session variables, and conditional checks. Debugging means reverse-engineering which combination of booleans led to the current situation.
-
-**Adding a branch means touching everything.** A new requirement like "add phone verification after MFA for high-risk logins" means weaving new conditions into existing `if/else` chains and hoping nothing breaks.
-
-**Pause and resume is DIY.** When a step waits for user input (email confirmation, file upload, external approval), you need to serialize state, store it somewhere, and reconstruct it on the next request — all by hand, differently every time.
-
-**Flows aren't visible.** The actual sequence of steps exists only in the developer's head and in tangled control flow. There's no single place where you can see "this is what happens when a user logs in with an expired password."
-
-## How Workflows Solve This
-
-A workflow engine gives you a structured way to define steps and the order they run in. Instead of flags, you have a **schema**:
+The process is a list that you can read from top to bottom:
 
 ```ts
-app.flow('login', [
-  'authenticate',
-  { condition: 'passwordExpired', steps: ['set-new-password'] },
-  { condition: 'mfaEnabled', steps: ['verify-mfa'] },
-  'complete-login',
-])
-
-app.flow('forgot-password', [
-  'send-reset-email',
-  'await-email-confirmation',       // pauses here
-  'set-new-password',
-  { condition: 'mfaEnabled', steps: ['verify-mfa'] },
-  'complete-login',
+wf.flow('login', [
+  'password',
+  { condition: (login) => login.passwordExpired, steps: ['new-password'] },
+  { condition: (login) => login.usesPhone, steps: ['send-code', 'check-code'] },
+  'open-session',
 ])
 ```
 
-The flow *is* the documentation. You can read it top-to-bottom and understand every path.
+- **A new branch is a new line.** The other steps do not change, and several flows can share a step.
+- **The place in the process is kept for you.** A client cannot jump to a step: it only sends an answer, and the waiting step gets it.
+- **Waiting is built in.** A step asks, the run stops, and you get a small JSON state. It can go on a week later, on another server.
+- **Forms and email links are ready to use.** [One route](./outlets) serves a process with many forms, with tokens, expiry and storage.
+- **It does not depend on HTTP.** The same flow runs from a route, a command, a job or a test.
 
-**State is managed for you.** The engine tracks which step you're on, holds the shared context, and knows how to pause and resume. You don't manage flags — you define steps and conditions.
+## When to use one
 
-**Adding a branch is local.** Need phone verification? Add a step and a condition. The rest of the flow doesn't change.
+- A process waits for answers from people or other systems.
+- Its order depends on data, and more branches will come.
+- Several processes share the same steps.
 
-**Pause and resume is built in.** When a step needs input, the engine pauses and gives you a serializable state object. Store it however you want. Resume whenever the input arrives.
+## When not to
 
-## Why String Handlers Matter
+- **The work runs from start to end in one go.** An ordinary function is simpler.
+- **It must survive a crash in the middle.** You get the state only when a run waits. If the process stops while steps are running, that run is lost. [Temporal](https://docs.temporal.io/workflows) records each step and goes on after a crash. In return, you need its server and your own workers.
+- **Something must run later or again by itself.** Nothing wakes up a waiting run: a request or your own job resumes it. For timers, delays and automatic retries use a job queue, for example [BullMQ](https://docs.bullmq.io/). A job can resume a run.
+- **Things happen in any order.** A flow is a list and waits at one place. For something that reacts to many different events at any time, a state machine such as [XState](https://stately.ai/docs/persistence) fits better. It can store its state as well.
+- **Users should build their own processes.** Conditions and steps can be written as text, but this text runs as JavaScript in your process. See the [warning](./steps#string-handlers).
 
-Most workflow engines require handlers to be functions defined in code. This works for static workflows, but what if you need to:
+## Next steps
 
-- Let non-developers configure workflow logic through an admin UI
-- Store complete workflow definitions in a database
-- Modify workflow behavior at runtime without redeploying
-
-Wooks Workflows supports **string handlers** — JavaScript expressions evaluated at runtime:
-
-```ts
-app.step('apply-discount', {
-  handler: 'ctx.total -= ctx.total * 0.1',
-})
-```
-
-String handlers are fully serializable. You can load them from a database, build them from user input, or generate them dynamically. Combined with serializable flow schemas (which are just arrays of objects), entire workflows can be stored, versioned, and modified without touching application code.
-
-Function handlers remain the default for complex logic, imports, and composable access. String handlers are an option for when portability and runtime configuration matter.
+- [Quick Start](./quick-start): a run that waits, in five minutes.
+- [Forms over HTTP](./outlets): a checkout with several forms on one route.

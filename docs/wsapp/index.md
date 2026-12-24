@@ -1,187 +1,70 @@
-# Get Started with WebSocket
+# WebSocket
 
-::: info
-Learn more about Wooks to understand its philosophy and advantages:
-
-- [What is Wooks?](/wooks/what)
-- [Why Wooks?](/wooks/why)
-- [Introduction to Wooks WebSocket](/wsapp/introduction)
-:::
-
-## Installation
-
-The WebSocket flavor uses two packages — one for the server, one for the client:
-
-```bash
-# Server
-npm install @wooksjs/event-ws @wooksjs/event-http ws
-
-# Client (browser or Node.js)
-npm install @wooksjs/ws-client
-```
-
-`@wooksjs/event-http` is needed when you serve WebSocket alongside HTTP routes (integrated mode). For a standalone WebSocket server, only `@wooksjs/event-ws` and `ws` are required (see [Standalone Server](#standalone-server) below). The `ws` package provides the underlying WebSocket implementation for Node.js.
-
-### AI Agent Skills
-
-Wooks provides a unified skill for AI coding agents (Claude Code, Cursor, Windsurf, Codex, etc.) that covers all packages with progressive-disclosure reference docs.
-
-```bash
-npx skills add wooksjs/wooksjs
-```
-
-Learn more about AI agent skills at [skills.sh](https://skills.sh).
-
-## Server: Hello World
-
-A minimal server that echoes messages back to the sender.
+With `@wooksjs/event-ws` your server keeps a connection to each client open, and both sides can send at any time: a chat, live prices, a page that several people edit. You write a function for each kind of message, as you write one for each HTTP route.
 
 ```ts
+// server.ts
 import { createHttpApp } from '@wooksjs/event-http'
-import { createWsApp, useWsMessage, useWsConnection } from '@wooksjs/event-ws'
-
-const http = createHttpApp()
-const ws = createWsApp(http) // auto-registers as upgrade handler
-
-// HTTP route that upgrades to WebSocket
-http.upgrade('/ws', () => ws.upgrade())
-
-// Handle "echo" events on any path
-ws.onMessage('echo', '/*', () => {
-  const { data, path } = useWsMessage()
-  return { echoed: data, path } // → sent back as reply
-})
-
-http.listen(3000, () => {
-  console.log('WebSocket server ready on ws://localhost:3000/ws')
-})
-```
-
-With at least one `http.upgrade()` route, only those paths take WebSocket connections: an upgrade to any other path is a `404`. Check a token or a cookie in the route before you call `ws.upgrade()`. To refuse the connection, throw an `HttpError`: the client gets its status, for example `401`. (A browser only reports that the connection failed; your code there cannot read the status.) An app without any upgrade route accepts connections on every path.
-
-Messages are routed by **event type** (like an HTTP method) and **path** (like a URL). The handler return value is sent back as a reply when the client used `call()` (RPC).
-
-## Client: Connecting
-
-### Browser
-
-```ts
-import { createWsClient } from '@wooksjs/ws-client'
-
-const client = createWsClient('ws://localhost:3000/ws', {
-  reconnect: true,
-  rpcTimeout: 5000,
-})
-
-client.onOpen(() => console.log('Connected!'))
-
-// RPC — returns a Promise
-const result = await client.call('echo', '/hello', { message: 'Hi!' })
-console.log(result) // → { echoed: { message: 'Hi!' }, path: '/hello' }
-```
-
-### Node.js
-
-Node.js 22+ has a native global `WebSocket` — the browser example above works as-is, no extra setup. On Node.js < 22, install the `ws` package and expose it as a global polyfill before creating the client:
-
-```ts
-import WebSocket from 'ws'
-import { createWsClient } from '@wooksjs/ws-client'
-
-globalThis.WebSocket ??= WebSocket as any // [!code hl]
-
-const client = createWsClient('ws://localhost:3000/ws', {
-  rpcTimeout: 5000,
-})
-```
-
-## Adding Rooms
-
-A chat server where clients join rooms and broadcast messages.
-
-```ts
-import { createHttpApp } from '@wooksjs/event-http'
-import {
-  createWsApp,
-  useWsMessage,
-  useWsRooms,
-  WsError,
-} from '@wooksjs/event-ws'
+import { createWsApp, useWsMessage, useWsRooms } from '@wooksjs/event-ws'
 
 const http = createHttpApp()
 const ws = createWsApp(http)
 
-http.upgrade('/ws', () => ws.upgrade())
+http.upgrade('/ws', () => ws.upgrade()) // the address for WebSockets
 
-// Join a room
 ws.onMessage('join', '/chat/:room', () => {
-  const { data } = useWsMessage<{ name: string }>()
-  if (!data?.name) throw new WsError(400, 'Name is required')
-
-  const { join, broadcast } = useWsRooms()
-  join()  // joins the room matching the current path: /chat/:room
-  broadcast('system', { text: `${data.name} joined` })
-  return { joined: true }
+  useWsRooms().join()
 })
 
-// Send a message to a room
-ws.onMessage('message', '/chat/:room', () => {
-  const { data } = useWsMessage<{ text: string; from: string }>()
-  const { broadcast } = useWsRooms()
-  broadcast('message', data)  // sends to all room members except sender
+ws.onMessage('say', '/chat/:room', () => {
+  const { data } = useWsMessage<{ text: string }>()
+  useWsRooms().broadcast('said', data) // to the others in the room
 })
 
 http.listen(3000)
 ```
 
+`@wooksjs/ws-client` is the client for the browser and for Node.js:
+
 ```ts
-// Client usage
+import { createWsClient } from '@wooksjs/ws-client'
+
 const client = createWsClient('ws://localhost:3000/ws')
 
-await client.call('join', '/chat/general', { name: 'Alice' })
+client.on<{ text: string }>('said', '/chat/general', ({ data }) => console.log(data.text))
 
-client.on('message', '/chat/general', ({ data }) => {
-  console.log(`${data.from}: ${data.text}`)
+client.onOpen(async () => {
+  await client.call('join', '/chat/general')
+  client.send('say', '/chat/general', { text: 'Hello' })
 })
-
-client.on('system', '/chat/general', ({ data }) => {
-  console.log(`[system] ${data.text}`)
-})
-
-client.send('message', '/chat/general', { text: 'Hello!', from: 'Alice' })
 ```
 
-## Standalone Server
+If only the server has something to send, [server-sent events](/webapp/streaming) are simpler: they are a normal HTTP answer.
 
-If you don't need HTTP routes alongside WebSocket, use standalone mode:
+## The words
 
-```ts
-import { createWsApp, useWsMessage } from '@wooksjs/event-ws'
+| Word | Meaning |
+|---|---|
+| **Connection** | one open WebSocket of one client. It begins as an HTTP request, the **upgrade** |
+| **Message** | what a client sends. It has an **event**, such as `say`, a **path**, such as `/chat/general`, and data. Both together select the handler |
+| **Reply** | the answer to one message, if the client asked for it with `call()` |
+| **Push** | a message that the server sends without being asked |
+| **Room** | a group of connections that get the same pushes |
 
-const ws = createWsApp()
+There are two addresses: `/ws` is where the client connects, once. `/chat/general` is inside each message.
 
-ws.onMessage('echo', '/*', () => {
-  const { data } = useWsMessage()
-  return data
-})
+## Pages
 
-ws.listen(3000)
-```
+- [Quick Start](./quick-start): a chat in the terminal, from an empty folder.
+- [Handle Messages](./handlers): routes, replies, errors, data of a connection.
+- [Log In Users](./login): cookie, `Origin`, logout, tickets.
+- [Accept and Close Connections](./connections): refuse a client, clean up, dead connections, stop the server.
+- [Rooms and Broadcasting](./rooms): send to many clients.
+- [Several Instances](./instances): rooms across processes, with Redis.
+- [Client](./client): call the server and listen to it.
+- [Reconnect and Subscribe](./reconnect): go on after a lost connection.
+- [Testing](./testing)
+- [Wire Protocol](./protocol): the messages, for clients in other languages.
+- [WebSocket API](./api): all options and exports.
 
-In standalone mode, all connections are accepted — there's no HTTP upgrade route to configure.
-
-### Shutting down
-
-Shut down with `ws.close()` — it stops the heartbeat and closes every connection with code `1001` (Server shutting down); a client that has not answered after 2 seconds is dropped. In standalone mode it also stops the HTTP server that `listen()` created, so the port is free again.
-
-In HTTP-integrated mode, the HTTP server belongs to `@wooksjs/event-http`: stop it with `http.close()`. `ws.getServer()` returns `undefined` there.
-
-## Next Steps
-
-- [Introduction](/wsapp/introduction) — Philosophy and an overview of the server and client packages.
-- [Composables](/wsapp/composables) — Full reference for all server composables and server options.
-- [Rooms & Broadcasting](/wsapp/rooms) — Deep dive into room management and broadcasting.
-- [Client Guide](/wsapp/client) — Complete client API: RPC, subscriptions, reconnection, error handling.
-- [Wire Protocol](/wsapp/protocol) — Understand the JSON message format.
-- [Testing](/wsapp/testing) — Run WS handlers in isolated test contexts.
-- [Logging](/wsapp/logging) — Event-scoped logging in WS handlers.
+If you prefer classes and decorators, use [WebSockets in Moost](https://moost.org/wsapp/).
