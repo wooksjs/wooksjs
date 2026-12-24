@@ -26,7 +26,7 @@ const ANSWERS = [
         <div class="inner">
             <SectionHead
                 title="One function, every event."
-                line="HTTP, WebSocket, CLI, workflows, and events that you define yourself."
+                line="HTTP, WebSocket (experimental), CLI, workflows, and events that you define yourself."
                 more="/wooks/"
                 about="the kinds of events"
             />

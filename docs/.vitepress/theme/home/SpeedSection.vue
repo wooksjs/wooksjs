@@ -33,7 +33,7 @@ const format = (value: number) => value.toLocaleString('en-US')
                     </div>
                 </dl>
                 <p>
-                    December 2026 on an M4 MacBook Air: Wooks 0.8.11, Hono 4.13.23, h3 2.0.8, Express 5.3.0.
+                    December 2026 on an M4 MacBook Air: Wooks 0.8.11, Fastify 5.12.8, Hono 4.13.23, h3 2.0.8, Express 5.3.0.
                     With simulated Redis calls, Fastify has 1.11 times the throughput of Wooks.
                 </p>
             </div>
