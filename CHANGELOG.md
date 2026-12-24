@@ -1,3 +1,9 @@
+## [0.8.23](https://github.com/wooksjs/wooksjs/compare/v0.8.22...v0.8.23) (2026-12-24)
+
+
+### Bug Fixes
+
+* **event-http:** an upgrade refused with a WsError is a debug line, no error in the log ([793c656](https://github.com/wooksjs/wooksjs/commit/793c65602ca4c1f157e98e25f272548cff6055ca))
 ## [0.8.22](https://github.com/wooksjs/wooksjs/compare/v0.8.21...v0.8.22) (2026-12-24)
 
 
