@@ -456,8 +456,8 @@ describe('SSR header forwarding', () => {
     expect(await res.json()).toEqual({ auth: null })
   })
 
-  it('custom forwardHeaders list is respected', async () => {
-    const app = createApp({ forwardHeaders: ['x-custom-auth'] })
+  it.each(['x-custom-auth', 'X-Custom-Auth'])('custom forwardHeaders list: %s', async (name) => {
+    const app = createApp({ forwardHeaders: [name] })
     app.get('/page', async () => {
       const res = ok(await app.request('/api/check'))
       return res.json()

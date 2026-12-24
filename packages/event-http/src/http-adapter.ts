@@ -1045,7 +1045,8 @@ function createFakeIncomingMessage(
   const headers: Record<string, string> = {}
   if (forwardFrom && forwardHeaders !== false) {
     const headerList = Array.isArray(forwardHeaders) ? forwardHeaders : DEFAULT_FORWARD_HEADERS
-    for (const h of headerList) {
+    for (const name of headerList) {
+      const h = name.toLowerCase()
       const val = forwardFrom.headers[h]
       if (typeof val === 'string' && val) {
         headers[h] = val
