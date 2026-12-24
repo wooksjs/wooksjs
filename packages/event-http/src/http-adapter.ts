@@ -393,7 +393,8 @@ export class WooksHttp extends WooksAdapterBase {
       return response.sendError(this.toHttpError(data), ctx)
     }
 
-    if (data !== response) {
+    // A handler that returns nothing keeps the body it set with `setBody()`
+    if (data !== response && data !== undefined) {
       response.body = data
     }
 
@@ -639,6 +640,7 @@ export class WooksHttp extends WooksAdapterBase {
           this.respondError(error, response, ctx)
           return
         }
+        response.body = undefined
       }
     }
   }
@@ -671,6 +673,7 @@ export class WooksHttp extends WooksAdapterBase {
           }
           return error
         }
+        response.body = undefined
       }
     }
   }

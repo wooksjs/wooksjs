@@ -37,6 +37,8 @@ response.setStatus(201)            // set via method (chainable)
 const code = response.status       // get current status
 ```
 
+`response.setBody(value)` (chainable) or `response.body = value` sets the body; it is sent when the handler returns nothing or the response itself. A returned value (also `null`) replaces it.
+
 Two constants are exported from `@wooksjs/event-http` to avoid magic numbers (use with `setStatus`, `HttpError`, anywhere):
 
 ```ts
