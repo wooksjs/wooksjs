@@ -17,7 +17,7 @@ app.post('/documents', async () => {
             <SectionHead
                 title="Large uploads, little memory."
                 line="A file is written to disk while it arrives, never held whole in memory. One that is too large is refused, and nothing is left behind."
-                more="/webapp/body#file-uploads"
+                more="/webapp/uploads"
                 about="file uploads"
             />
             <div class="pair">

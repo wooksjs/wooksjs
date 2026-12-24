@@ -5,7 +5,7 @@ defineProps<{ also: string; href: string }>()
 
 <template>
     <div class="start-links">
-        <a href="/webapp/">Get started</a>
+        <a href="/wooks/quick-start">Get started</a>
         <a :href="href">{{ also }}</a>
     </div>
 </template>

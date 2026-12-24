@@ -49,7 +49,7 @@ const GROUPS: Array<[title: string, all: string, links: Link[]]> = [
         '/wooks/',
         [
             ['TypeScript types built in', '/wooks/type-safety'],
-            ['Define your own kind of event', '/wooks/advanced/custom-context'],
+            ['Trace each event', '/wooks/observability'],
             ['Write your own adapter', '/wooks/advanced/wooks-adapter'],
             ['The user’s language', '/webapp/locale'],
         ],

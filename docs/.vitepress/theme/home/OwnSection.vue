@@ -4,10 +4,12 @@ import SectionHead from './SectionHead.vue'
 
 const CODE = `
 const useUser = ‹own|defineWook›((ctx) => {
-  const { basicCredentials } = useAuthorization(ctx)
-
+  const id = useCookies(ctx).getCookie('session')
   console.log('looking up the user')
-  return { name: basicCredentials()?.username ?? 'guest' }
+
+  const user = id && sessions.get(id)
+  if (!user) throw new HttpError(401, 'Log in first')
+  return user
 })`
 
 const CALLS = ['checkAccess()', 'priceOrder()', 'writeLog()']
@@ -19,7 +21,7 @@ const CALLS = ['checkAccess()', 'priceOrder()', 'writeLog()']
             <SectionHead
                 title="Write your own composables."
                 line="Wrap your own logic, such as finding the user, in defineWook(). It runs once per request, and every later call gets the same result."
-                more="/webapp/more-hooks"
+                more="/wooks/custom-composables"
                 about="composables of your own"
             />
             <div class="flow">
