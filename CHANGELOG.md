@@ -1,3 +1,9 @@
+## [0.8.19](https://github.com/wooksjs/wooksjs/compare/v0.8.18...v0.8.19) (2026-12-24)
+
+
+### Bug Fixes
+
+* **event-http:** an app with upgrade routes refuses WebSocket upgrades to any other path ([53c0f47](https://github.com/wooksjs/wooksjs/commit/53c0f470e2f138bc08bd38c9398a29ad747a8d38))
 ## [0.8.18](https://github.com/wooksjs/wooksjs/compare/v0.8.17...v0.8.18) (2026-12-24)
 
 
