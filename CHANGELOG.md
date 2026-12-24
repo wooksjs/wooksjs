@@ -1,3 +1,9 @@
+## [0.8.22](https://github.com/wooksjs/wooksjs/compare/v0.8.21...v0.8.22) (2026-12-24)
+
+
+### Features
+
+* **event-http:** unexpected errors answer with a neutral text, exposeErrors sends their own ([0a4b6bd](https://github.com/wooksjs/wooksjs/commit/0a4b6bdfbaef5bb675f48364bff9459a993dbe8a))
 ## [0.8.21](https://github.com/wooksjs/wooksjs/compare/v0.8.20...v0.8.21) (2026-12-24)
 
 
