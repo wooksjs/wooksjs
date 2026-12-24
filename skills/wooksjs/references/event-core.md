@@ -25,7 +25,7 @@ const { id } = useUser()
 - [Composables](#composables) — `defineWook`, `useRouteParams`, `useEventId`, `useLogger`, `useLocale`
 - [Composable Patterns](#composable-patterns) — lazy props, async cached, class-based, deps, plain functions
 - [EventContext](#eventcontext) — constructor, `get`/`set`/`has`, `getOwn`/`setOwn`/`hasOwn`, `seed`, parent chain
-- [Runtime](#runtime) — `run`, `current`, `tryGetCurrent`, `createEventContext`, version safety
+- [Runtime](#runtime) — `run`, `current`, `tryGetCurrent`, `createEventContext`, one copy per process
 - [Custom adapters (advanced)](#custom-adapters-advanced) — context factory + `WooksAdapterBase`
 - [ContextInjector](#contextinjector) — observability hook point
 - [Key Imports](#key-imports), [Standard Keys](#standard-keys)
@@ -49,11 +49,11 @@ ctx.get(userId) // 'u-123' (typed as string)
 ```
 
 - Throws `Key "name" is not set` if `get` called before `set`
-- Supports `undefined`, `null`, `0`, `''`, `false` -- all falsy values stored correctly
+- Falsy values count as set, also `undefined`: `has()` is then `true`
 
 ### `cached<T>(fn: (ctx: EventContext) => T): Cached<T>`
 
-Create a lazy computed slot. Factory runs on first `ctx.get()`, result cached for context lifetime.
+Create a lazy computed slot. Factory runs on first `ctx.get()`, result cached for context lifetime. `ctx.set(slot, value)` replaces the result.
 
 ```ts
 const parsedQuery = cached((ctx) => {
@@ -75,12 +75,12 @@ const [a, b] = await Promise.all([ctx.get(rawBody), ctx.get(rawBody)])
 a === b // true
 ```
 
-- **Errors are cached** -- a failed computation throws the same error on subsequent access without re-executing
-- **Circular dependencies** detected at runtime: `Circular dependency detected for "name"`
+- **Errors are cached** -- a failed computation throws the same error on subsequent access without re-executing; a rejected promise is kept as well
+- **Circular dependencies** detected at runtime: `Circular dependency detected for "cached:12"`
 
 ### `cachedBy<K, V>(fn: (key: K, ctx: EventContext) => V): (key: K, ctx?: EventContext) => V`
 
-Parameterized cached computation. Maintains a `Map<K, V>` per context -- one cached result per unique key. A child context reuses what a parent has computed; what a child computes stays its own. A throwing factory is not cached (runs again), unlike `cached`.
+Parameterized cached computation. Maintains a `Map<K, V>` per context -- one cached result per unique key. A child context reuses what a parent has computed; what a child computes stays its own. A factory that throws is not cached (runs again), unlike `cached`; a rejected promise is kept.
 
 ```ts
 const getCookie = cachedBy((name: string, ctx) => {
@@ -95,7 +95,7 @@ getCookie('theme')         // computes + caches (different key)
 getCookie('session', ctx)  // explicit context, no ALS overhead
 ```
 
-- Keys compared by identity (`===`), not deep equality
+- Keys compared like `Map` keys, not deep equality -- use strings or numbers
 - Useful for sparse access -- parse only requested cookies, not all 40
 
 ### `slot<T>(): SlotMarker<T>`
@@ -115,37 +115,37 @@ const schema = {
 Group slots into a named kind. Creates a `Key<T>` for each slot in the schema, namespaced under the kind name.
 
 ```ts
-const httpKind = defineEventKind('http', {
+const webhookKind = defineEventKind('webhook', {
   method: slot<string>(),
   path: slot<string>(),
   rawHeaders: slot<Record<string, string>>(),
 })
 
-// httpKind.keys.method is Key<string> with _name 'http.method'
+// webhookKind.keys.method is Key<string> with _name 'webhook.method'
 ```
 
 Seed into a context:
 
 ```ts
-ctx.seed(httpKind, {
+ctx.seed(webhookKind, {
   method: 'POST',
   path: '/api/users',
   rawHeaders: { 'content-type': 'application/json' },
 })
 
-ctx.get(httpKind.keys.method) // 'POST'
+ctx.get(webhookKind.keys.method) // 'POST'
 ```
 
 Multiple kinds layered via parent-linked contexts:
 
 ```ts
 const parentCtx = new EventContext({ logger })
-parentCtx.seed(httpKind, { method: 'POST', path: '/webhook', rawHeaders: {} })
+parentCtx.seed(webhookKind, { method: 'POST', path: '/webhook', rawHeaders: {} })
 
 const childCtx = new EventContext({ logger, parent: parentCtx })
 childCtx.seed(workflowKind, { triggerId: 'deploy-42', payload: { env: 'prod' } })
 
-childCtx.get(httpKind.keys.method)          // 'POST' (from parent)
+childCtx.get(webhookKind.keys.method)          // 'POST' (from parent)
 childCtx.get(workflowKind.keys.triggerId)   // 'deploy-42' (local)
 ```
 
@@ -155,19 +155,12 @@ childCtx.get(workflowKind.keys.triggerId)   // 'deploy-42' (local)
 
 ### `defineWook<T>(factory: (ctx: EventContext) => T): WookComposable<T>`
 
-Create a composable with per-event caching. Factory runs once per `EventContext`, result cached.
-
-```ts
-interface WookComposable<T> {
-  (ctx?: EventContext): T
-  readonly _slot: Cached<T>  // underlying slot, useful for isolation in child contexts
-}
-```
+Create a composable `(ctx?) => T`. Factory runs on the first call in an event, result (or thrown error) cached. **A child event (WS message, workflow with `eventContext`) gets the parent's object if the parent has already called the composable** -- see [Parent Chain Behavior](#parent-chain-behavior). The underlying slot is `useX._slot`.
 
 ```ts
 const useRequest = defineWook((ctx) => ({
-  method: ctx.get(http.keys.method),
-  path: ctx.get(http.keys.path),
+  method: ctx.get(webhookKind.keys.method),
+  path: ctx.get(webhookKind.keys.path),
 }))
 
 // In handler:
@@ -189,13 +182,7 @@ const { parseBody } = useBody(ctx)
 
 ### `useRouteParams<T>(ctx?): { params: T; get: <K>(name: K) => T[K] }`
 
-Return route parameters set by the router. Generic `T` defaults to `Record<string, string | string[]>`.
-
-```ts
-export function useRouteParams<
-  T extends Record<string, string | string[]> = Record<string, string | string[]>,
->(ctx?: EventContext): { params: T; get: <K extends keyof T>(name: K) => T[K] }
-```
+Return route parameters set by the router. Generic `T` is only declared by you, nothing checks it. Throws `Key "routeParams" is not set` when no route was looked up for the event.
 
 ```ts
 // Given route /users/:id
@@ -205,23 +192,16 @@ get('id') // typed as string
 
 ### `useEventId(ctx?): { getId: () => string }`
 
-Lazy UUID per event. Generated on first `getId()` call, cached for event lifetime. A child event (WebSocket message, nested workflow run) has its own ID.
+Lazy UUID per event. Generated on first `getId()` call, cached for event lifetime. A child event (WebSocket message, nested workflow run) has its own ID -- to correlate, log the parent's too: `useEventId(currentConnection()).getId()`. Only composable the adapter packages do not re-export: import it from `@wooksjs/event-core` or `wooks`.
 
 ```ts
 const { getId } = useEventId()
 getId() // 'a1b2c3d4-...' (stable for this event)
 ```
 
-### `useLogger` (4 overloads)
+### `useLogger(topic?, ctx?)`
 
-Return the logger from the current event context. When called with a `topic` string, creates a child logger via `logger.createTopic()` (falls back to base logger when `createTopic` unavailable).
-
-```ts
-export function useLogger(): Logger
-export function useLogger(topic: string): Logger
-export function useLogger(ctx: EventContext): Logger
-export function useLogger(topic: string, ctx: EventContext): Logger
-```
+Return the logger from the current event context (`useLogger(ctx)` works too). A `topic` creates a child logger via `logger.createTopic()` (base logger when `createTopic` is unavailable).
 
 ```ts
 const log = useLogger()
@@ -232,6 +212,10 @@ scoped.warn('token expired')
 
 const explicit = useLogger('db', ctx)
 ```
+
+- Outside events: `app.getLogger('topic')`. Default level is 4 (`info`); `debug` lines (e.g. the 404 log) are hidden.
+- The logger belongs to the `Wooks` (router), not to the app: `createHttpApp({ logger })` reaches `useLogger()` only when that app creates the shared `Wooks`. With several apps or a `Wooks` of your own: `new Wooks({ logger })`.
+- `logger` accepts any object with `error`, `warn`, `log`, `info`, `debug`, `trace` (e.g. `console`). A `ProstoLogger` without a transport writes nothing.
 
 ### `useLocale(ctx?): { get, set }`
 
@@ -260,7 +244,7 @@ Wrap non-trivial computations in thunks so they only run when accessed:
 
 ```ts
 const useRequest = defineWook((ctx) => ({
-  method: ctx.get(http.keys.method),   // cheap -- direct key lookup
+  method: ctx.get(webhookKind.keys.method),   // cheap -- direct key lookup
   query: () => ctx.get(parsedQuery),   // deferred until called
   cookies: () => ctx.get(parsedCookies), // deferred until called
 }))
@@ -331,19 +315,22 @@ const useCurrentUser = defineWook((ctx) => {
 
 ### 5. Plain Function for Single-Value Access
 
-`defineWook` adds caching overhead. For trivial single-value access, use a plain function:
+For trivial single-value access, use a plain function. Also when the value must be that of the innermost event (a job started by a job), because a `defineWook` result is shared with child events:
 
 ```ts
-// Overkill -- caching overhead > value cost
-const useMethod = defineWook((ctx) => ctx.get(http.keys.method))
-
-// Better -- one Map.get, no caching layer
-function useMethod(ctx?: EventContext): string {
-  return (ctx ?? current()).get(http.keys.method) ?? 'GET'
+export function useJob(ctx = current()) {
+  return { id: ctx.get(jobKind.keys.id) }
 }
 ```
 
-Use `defineWook` when factory returns an object with multiple properties/methods. Use plain functions for trivial single-value access.
+### 6. Callbacks of Shared Emitters
+
+A listener on an object that several events share (`EventEmitter`, pool) runs in the event that calls `emit()`, not in the one that registered it. Take the context first and pass it:
+
+```ts
+const ctx = current()
+stock.once('empty', () => notify(useTenant(ctx).id))
+```
 
 ---
 
@@ -354,16 +341,11 @@ Per-event container backed by `Map<number, unknown>`. Propagated via `AsyncLocal
 ### Constructor
 
 ```ts
-interface EventContextOptions {
-  logger: Logger
-  parent?: EventContext
-}
-
 const ctx = new EventContext({ logger })
 const child = new EventContext({ logger, parent: ctx })
 ```
 
-Every context requires a `Logger`. Access via `ctx.logger`.
+Every context requires a `Logger`. Access via `ctx.logger`; the parent via `ctx.parent`.
 
 ### Methods (with parent chain traversal)
 
@@ -401,25 +383,23 @@ Returns `true` only if slot set in this context.
 Populate context from an `EventKind` schema. Also sets `eventTypeKey` to the kind's name.
 
 ```ts
-ctx.seed(httpKind, { method: 'GET', path: '/api' })
-ctx.get(httpKind.keys.method) // 'GET'
+ctx.seed(webhookKind, { method: 'GET', path: '/api', rawHeaders: {} }) // all slots of the kind
+ctx.get(webhookKind.keys.method) // 'GET'
 ```
 
 Overloaded with optional callback:
 
 ```ts
-ctx.seed(http, seeds, () => {
+ctx.seed(webhookKind, seeds, () => {
   // seeds are available here
 })
 ```
 
-### `_shouldTraverseParent(id: number): boolean` (protected)
-
-Override in subclasses to isolate specific slots -- returning `false` forces local computation/storage, preventing inheritance. Default: `true`.
-
 ### Parent Chain Behavior
 
-- `get()` on `Cached<T>` found in parent returns parent's cached value without re-computing
+- `get()` on `Cached<T>` found in parent returns parent's cached value without re-computing. If only the child computes it, neither parent nor siblings see it
+- A composable called in `onConnect` or in an upgrade route is therefore **one object for all messages** of the connection, also those handled in parallel. Right for a loaded user, wrong for per-message state: keep that in a `key` with `setOwn()` / `getOwn()`
+- Pass the parent's context to ask about the parent: `useRouteParams(currentConnection())` gives the params of the upgrade route
 - `set()` writes to first context in chain where key exists -- use `setOwn()` to shadow a parent value
 - Traversal has O(depth) cost per lookup -- keep chains shallow
 
@@ -460,44 +440,22 @@ Like `current()` but returns `undefined` instead of throwing. Use in library cod
 
 ### `createEventContext`
 
-Convenience: create context, optionally seed a kind, run `fn` inside ALS.
+Convenience: create context, seed a kind, run `fn` inside ALS; returns what `fn` returns. Without kind and seeds (`createEventContext({ logger: console }, fn)`) it suits unit tests of composables only: no event type, invisible to tracing.
 
 ```ts
-// Overload 1: bare context
-export function createEventContext<R>(options: EventContextOptions, fn: () => R): R
-
-// Overload 2: with kind + seeds
-export function createEventContext<S extends Record<string, any>, R>(
-  options: EventContextOptions,
-  kind: EventKind<S>,
-  seeds: EventKindSeeds<EventKind<S>>,
-  fn: () => R,
-): R
-```
-
-```ts
-createEventContext({ logger }, httpKind, { method: 'GET', path: '/' }, () => {
-  current().get(httpKind.keys.method) // 'GET'
+createEventContext({ logger }, webhookKind, { method: 'GET', path: '/', rawHeaders: {} }, () => {
+  current().get(webhookKind.keys.method) // 'GET'
 })
 ```
 
-When a `ContextInjector` is installed and a kind is provided, the callback is automatically wrapped via `ci.with('Event:start', { eventType: kind.name }, fn)`.
+### One copy per process
 
-### Version Safety
+| Message at import | Meaning | Fix |
+|---|---|---|
+| `[wooks] Incompatible versions of @wooksjs/event-core detected: …` (throws) | Two versions installed | `npm ls @wooksjs/event-core`; update `wooks` and all `@wooksjs/*` packages in one step, they share one version |
+| `[wooks] A second copy of @wooksjs/event-core v… was loaded (first: …, now: …).` (warns) | Same version from two places, mostly an SSR build that bundles one part and leaves the rest in `node_modules` | Bundle the whole wooks/moost runtime or keep it entirely external, together with every library that depends on it. Vite: `ssr.noExternal: ['wooks', /^@wooksjs\//, …]` |
 
-Uses global `Symbol.for('wooks.core.asyncStorage')` for singleton ALS. Throws at import if incompatible versions detected:
-
-```
-[wooks] Incompatible versions of @wooksjs/event-core detected: existing v0.6.6, loading v0.7.0
-```
-
-**Duplicate copy of the same version** — warns at import instead of throwing:
-
-```
-[wooks] A second copy of @wooksjs/event-core v0.7.23 was loaded (first: …, now: …).
-```
-
-Both copies then share one ALS (slot ids come from a global counter under `Symbol.for('wooks.core.keyCounter')`, so ids never collide), but everything built on top — `@wooksjs/event-http`, `wooks`, `moost` — is duplicated too, and a slot seeded by one copy is invisible to composables from the other. Typical symptoms: `Cannot read properties of undefined (reading 'headers')`, `Key "http.req" is not set`. Usual cause is a build that inlines part of the runtime and resolves the rest from `node_modules` (SSR bundles). Rule: the whole wooks/moost runtime must resolve once — bundle it entirely or keep it entirely external, with every package that depends on it on the same side.
+A slot set by one copy is invisible to the other. Later symptoms: `Key "http.req" is not set`, `Cannot read properties of undefined (reading 'headers')`.
 
 ---
 
@@ -532,82 +490,75 @@ The context factory covers slots only. To route events, extend `WooksAdapterBase
 ```ts
 import { WooksAdapterBase, Wooks } from 'wooks'
 import type { TWooksHandler } from 'wooks'
-import type { TConsoleBase } from '@prostojs/logger'
 
 export class WooksMy extends WooksAdapterBase {
-  constructor(opts?: { logger?: TConsoleBase }, wooks?: Wooks | WooksAdapterBase) {
-    super(wooks, opts?.logger) // no wooks arg -> shared global instance (getGlobalWooks)
+  constructor(wooks?: Wooks | WooksAdapterBase) {
+    super(wooks) // no wooks arg -> shared global instance (getGlobalWooks)
   }
 
   // Register routes under your own "method" via this.on(method, path, handler)
-  my<T>(path: string, handler: TWooksHandler<T>) {
-    return this.on<T>('MY_EVENT', path, handler)
+  my(path: string, handler: TWooksHandler) {
+    return this.on('MY_EVENT', path, handler)
   }
 
   // Dispatch: create the context, resolve handlers, run them inside it
-  trigger(path: string, data: unknown) {
-    return createMyEventContext(this.getEventContextOptions(), { data }, async () => {
-      const handlers = this.getWooks().lookupHandlers('MY_EVENT', path) // sets routeParamsKey
-      if (!handlers) throw new Error(`No handler for ${path}`)
-      for (const handler of handlers) return await handler()
+  async trigger(path: string, data: unknown, parent?: EventContext) {
+    const match = this.wooks.matchRoute('MY_EVENT', path) // before the context exists
+    if (!match) throw new Error(`No handler for ${path}`)
+    const options = { ...this.getEventContextOptions(), parent }
+    return createMyEventContext(options, { data }, async () => {
+      const [handler] = this.wooks.applyRoute('MY_EVENT', match) // sets the route params
+      return handler() // return it: tracing ends the span with this promise
     })
   }
 }
 ```
 
 - Pass an existing `Wooks` or adapter to the constructor to share its router; omit it to use the global singleton (`getGlobalWooks` creates on first call, `clearGlobalWooks` resets it — both exported from `wooks`).
-- `lookupHandlers` writes route params into the active context, so `useRouteParams()` works in handlers. To route before creating the context (skip events that are not yours), split it: `const match = wooks.matchRoute(method, path)` outside, `wooks.applyRoute(method, match)` inside. See [router.md](router.md#programmatic-api-wooks-package) for the full `Wooks` API.
+- Sharing the router does not connect the events. For a handler of yours to read what a request knows (`useCookies()`), pass `parent: current()`; without it: `Key "http.req" is not set`.
+- `lookupHandlers(method, path)` is `matchRoute` + `applyRoute` in one call, inside the context. See [router.md](router.md#programmatic-api-wooks-package) for the full `Wooks` API.
 
 ---
 
 ## ContextInjector
 
-Hook point for observability (OpenTelemetry, etc.). No injector installed by default -- `getContextInjector()` returns `null`, zero overhead.
+Hook point for observability. One per process, none by default. Apps on Moost use `@moostjs/otel` instead.
 
-### Class
+| Method | Called | Arguments |
+|---|---|---|
+| `with(name, attributes, cb)` | around each event created with a kind | `'Event:start'`, `{ eventType }`. Must call `cb()` and return its result. `attributes` may be missing in calls of your own code |
+| `hook(method, name, route?)` | after the route lookup | `'Handler:routed'` or `'Handler:not_found'`. Not for `matchRoute()`, so requests handed to `getServerCb(onNoMatch)` and unmatched `fetch()` calls produce no event and no hook |
 
-```ts
-class ContextInjector<N> {
-  with<T>(name: N, attributes: Record<string, string | number | boolean>, cb: () => T): T
-  with<T>(name: N, cb: () => T): T
-  hook(method: string, name: 'Handler:not_found' | 'Handler:routed', route?: string): void
-}
-```
-
-Default `with()` is a pass-through (just calls `cb()`). Default `hook()` is a no-op. `hook()` fires when a route is applied to a context (`lookup`/`lookupHandlers`/`applyRoute`), never from `matchRoute` — so HTTP requests handed to `getServerCb(onNoMatch)` and unmatched `fetch()` calls produce no `Event:start` and no hook.
-
-### Management Functions
+`cb()` returns a promise for async handlers: end a span when it settles, not after the call.
 
 ```ts
-getContextInjector<N = TContextInjectorHooks>(): ContextInjector<N> | null
-replaceContextInjector(newCi: ContextInjector<string>): void
-resetContextInjector(): void
-```
-
-### Example: OpenTelemetry Integration
-
-```ts
-class OtelInjector extends ContextInjector<string> {
-  with<T>(name: string, attributes: Record<string, any>, cb: () => T): T {
-    return tracer.startActiveSpan(name, { attributes }, () => cb())
+class Tracing extends ContextInjector<string> {
+  override with<T>(name: string, attributes: Attributes | (() => T), callback?: () => T): T {
+    const run = typeof attributes === 'function' ? attributes : callback!
+    return tracer.startActiveSpan(name, (span) => {
+      if (typeof attributes !== 'function') span.setAttributes(attributes)
+      try {
+        const result = run()
+        if (result instanceof Promise) result.then(() => span.end(), () => span.end())
+        else span.end()
+        return result
+      } catch (error) {
+        span.end()
+        throw error
+      }
+    })
+  }
+  override hook(method: string, _name: string, route?: string) {
+    if (method !== 'WF_STEP') trace.getActiveSpan()?.updateName(`${method} ${route ?? '(no route)'}`)
   }
 }
 
-replaceContextInjector(new OtelInjector())
-
-// To disable:
-resetContextInjector()
+replaceContextInjector(new Tracing()) // getContextInjector() -> it or null, resetContextInjector() removes it
 ```
 
-The injector's `with()` wraps `createEventContext` callbacks. All adapters route through `createEventContext`, so installing an injector automatically instruments every event type.
-
-Adapter callbacks return their result (sync or Promise), so `with()` can track async handler completion. A `TracingInjector` can detect thenable returns and attach `.then()/.catch()` to end spans.
-
-### Built-in Hook Names
-
-```ts
-type TContextInjectorHooks = 'Event:start'
-```
+- Both methods run inside the event, composables work there.
+- An error of an HTTP handler is not thrown out of `cb()`: read `useResponse()?.status`. A failed command gives its error as the result. Other kinds throw.
+- Recording status and errors: https://wooks.moost.org/wooks/observability
 
 ---
 
@@ -635,15 +586,15 @@ Type purposes:
 - `SlotMarker<T>` — phantom marker returned by `slot<T>()` for `defineEventKind` schemas.
 - `EventKind<S>` — kind descriptor (`name`, `keys`); `EventKindSeeds<K>` — seed object accepted by `ctx.seed()` / `createEventContext()`.
 - `EventContextOptions` — `{ logger, parent? }` for the constructor and `createEventContext`.
-- `WookComposable<T>` — `(ctx?) => T` with `_slot: Cached<T>`; returned by `defineWook`.
+- `WookComposable<T>` — returned by `defineWook`.
 
 ### Standard Keys
 
 ```ts
 import { routeParamsKey, eventTypeKey } from '@wooksjs/event-core'
 
-routeParamsKey  // Key for route params (set by router)
-eventTypeKey    // Key for event type name (set by ctx.seed())
+routeParamsKey  // route params (set by router)
+eventTypeKey    // name of the event kind: 'http', 'CLI', 'WF', 'ws:connection', 'ws:message', or your own
 ```
 
 ---
@@ -653,9 +604,9 @@ eventTypeKey    // Key for event type name (set by ctx.seed())
 | #  | Invariant                                                                                                                                                       |
 | -- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1  | Define `key`/`cached`/`cachedBy` at **module level** — they are descriptors, not values.                                                                           |
-| 2  | Pick the right primitive: `defineWook` → object with multiple properties/methods; plain function → single-value access (no cache overhead); `cached` → expensive per-event computation (single compute, error-cached, circular-detected); `cachedBy` → computation varies by parameter (keys compared by `===`). |
+| 2  | Pick the right primitive: `defineWook` → object with multiple properties/methods; plain function → single-value access (no cache overhead); `cached` → expensive per-event computation (single compute, error-cached, circular-detected); `cachedBy` → computation varies by parameter. |
 | 3  | `cached` / `defineWook` factories receive `ctx` — use it, don't call `current()` inside.                                                                           |
-| 4  | Factory runs once per context — put per-call logic in thunks, not in the factory body.                                                                             |
+| 4  | Factory runs once per event, a child event reuses the parent's result — put per-call logic in thunks, not in the factory body.                                                                             |
 | 5  | Pass `ctx` explicitly when calling multiple composables in one handler — saves ALS lookups.                                                                        |
 | 6  | `ctx.get(key)` before `set()` throws `Key "name" is not set` — use `ctx.has(k)` first.                                                                             |
 | 7  | Outside `run()` scope, `current()` throws `[Wooks] No active event context` — use `tryGetCurrent()` in library code.                                               |
@@ -664,9 +615,10 @@ eventTypeKey    // Key for event type name (set by ctx.seed())
 | 10 | `set()` writes to the first context in the chain that has the key — use `setOwn()` to shadow a parent value.                                                       |
 | 11 | `get()` on a `Cached<T>` cached in a parent reuses the parent's value — use `getOwn()` to force local recompute.                                                   |
 | 12 | Prefer parent-linked child contexts over seeding multiple kinds into one context. Traversal is O(depth) — keep chains shallow.                                     |
-| 13 | `AsyncLocalStorage` propagates through `await`, timers, Promise chains — but `EventContext` is single-event, single-async-chain, not thread-safe.                  |
-| 14 | Global singleton ALS via `Symbol.for('wooks.core.asyncStorage')` — incompatible versions throw at import.                                                          |
-| 15 | A second copy of the **same** version warns at import (`A second copy of @wooksjs/event-core`) — slots do not cross copies. Resolve the whole runtime once: all bundled or all external. |
+| 13 | The context follows `await`, timers and promise chains, but not listeners on shared emitters — see [pattern 6](#6-callbacks-of-shared-emitters).                  |
+| 14 | Never keep event data in a module variable (`let user` at the top of a file): parallel events would see each other's data.                                          |
+| 15 | One copy of `@wooksjs/event-core` per process — see [One copy per process](#one-copy-per-process).                                                                  |
+| 16 | Install what you import: `@wooksjs/event-core` (for `defineWook`, `key`, `cached`) and `wooks` (for `Wooks`, `clearGlobalWooks`) are not re-exported by the adapters, and pnpm does not expose them as transitive dependencies. |
 
 ---
 

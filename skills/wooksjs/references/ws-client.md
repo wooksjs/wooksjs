@@ -48,7 +48,19 @@ const client = createWsClient('wss://api.example.com/ws', {
 })
 ```
 
-The client connects immediately on construction -- there is no `connect()` method.
+The client connects immediately on construction -- there is no `connect()` method. The connection is not there yet when `createWsClient()` returns: **`call()` and `subscribe()` before `onOpen` reject with 503**, also with `reconnect`.
+
+```ts
+client.onOpen(async () => { // after every reconnect too: the new connection is in no room
+  try {
+    await client.call('join', '/chat/general')
+  } catch (error) {
+    console.error(error) // an unhandled rejection ends a Node.js process
+  }
+})
+```
+
+A browser sends cookies and `Origin` by itself, but no other headers can be added: login and tickets are in [event-ws.md](event-ws.md#login-of-a-browser-client). On an HTTPS page use `wss://`.
 
 ---
 
@@ -68,7 +80,7 @@ The client connects immediately on construction -- there is no `connect()` metho
 
 ### `client.send(event, path, data?)`
 
-Fire-and-forget message. Queued when disconnected if reconnect is enabled; otherwise silently dropped.
+Fire-and-forget message; you do not learn about an error. Queued when disconnected if reconnect is enabled; otherwise silently dropped.
 
 ```ts
 client.send('message', '/chat/rooms/lobby', { text: 'hello' })
@@ -79,7 +91,7 @@ client.send('message', '/chat/rooms/lobby', { text: 'hello' })
 RPC call. Auto-generate a correlation ID. Reject with `WsClientError` on timeout, server error, or disconnect.
 
 - Reject with `WsClientError(503)` if not connected
-- Reject with `WsClientError(408)` on timeout (default: 10s)
+- Reject with `WsClientError(408)` on timeout (default: 10s); the handler may have run anyway
 - Reject with `WsClientError(code, message)` if the server replies with an `error`
 - Reject with the serializer's error if `data` cannot be serialized (never throws synchronously)
 - Resolve with `reply.data` typed as `T`
@@ -90,7 +102,7 @@ const user = await client.call<User>('rpc', '/users/me')
 
 ### `client.subscribe(path, data?): Promise<() => void>`
 
-Subscribe to a server path:
+Subscribe to a server path. **The server needs handlers for the events `subscribe` and `unsubscribe`** on that path (join / leave the room, [event-ws.md](event-ws.md#chat-rooms-subscribeunsubscribebroadcast)); without them it rejects with 404. Listen with `on()` as well: `subscribe()` only tells the server.
 
 1. Send `{ event: 'subscribe', path, data, id }` via RPC
 2. Wait for server confirmation (reply)
@@ -111,7 +123,7 @@ unsub() // sends "unsubscribe" event
 
 ### `client.on<T>(event, pathPattern, handler): () => void`
 
-Register a client-side push listener. Support exact paths and wildcard (`*`) suffix. Return an unregister function.
+Register a client-side push listener; the server is not told, so join or subscribe too. Without `<T>`, `data` is `unknown`. Support exact paths and wildcard (`*`) suffix. Return an unregister function.
 
 ```ts
 const off = client.on<{ text: string }>('message', '/chat/rooms/*', ({ data, path }) => {
@@ -134,6 +146,8 @@ client.onError((event) => console.error('Error:', event))
 client.onReconnect((attempt) => console.log(`Reconnecting #${attempt}`))
 ```
 
+`onClose` also runs when the connection could not be opened. Code `1006`: lost network or refused in the upgrade route (not distinguishable; ask over HTTP whether the login is still valid). Other codes come from the server.
+
 All lifecycle methods return an unregister function.
 
 ---
@@ -155,8 +169,8 @@ Handlers receive a single `WsClientPushEvent<T>` argument (type exported from `@
 
 Two dispatch modes:
 
-1. **Exact match** -- O(1) Map lookup by `"event:path"` key
-2. **Wildcard match** -- path pattern ends with `*`, use `startsWith` prefix check (linear scan)
+1. **Exact match** -- event and path are equal
+2. **Wildcard match** -- path pattern ends with `*`: every path that begins like this. All handlers that fit are called
 
 **Exact:**
 
@@ -203,7 +217,7 @@ Subscriptions build on RPC -- `subscribe()` calls `call('subscribe', path, data)
 | Option       | Default         | Effect                            |
 |--------------|-----------------|------------------------------------|
 | `enabled`    | required        | must be `true` to enable          |
-| `maxRetries` | `Infinity`      | give up after N attempts          |
+| `maxRetries` | `Infinity`      | give up after N attempts, without an event; queued `send()`s are never sent |
 | `baseDelay`  | `1000`          | initial delay ms                  |
 | `maxDelay`   | `30000`         | delay cap ms                      |
 | `backoff`    | `'exponential'` | or `'linear'`                     |
@@ -212,20 +226,8 @@ Shorthand: pass `reconnect: true` for defaults, `reconnect: false` to disable.
 
 ### Backoff Calculation
 
-**Exponential** (default): `delay = baseDelay * 2^attempt` (capped at `maxDelay`)
-
-- Attempt 0: 1000ms
-- Attempt 1: 2000ms
-- Attempt 2: 4000ms
-- Attempt 3: 8000ms
-- ... capped at 30000ms
-
-**Linear**: `delay = baseDelay * (attempt + 1)` (capped at `maxDelay`)
-
-- Attempt 0: 1000ms
-- Attempt 1: 2000ms
-- Attempt 2: 3000ms
-- ... capped at 30000ms
+- Exponential (default): `baseDelay * 2^n`: 1, 2, 4, 8 s … up to `maxDelay`
+- Linear: `baseDelay * (n + 1)`: 1, 2, 3 s … up to `maxDelay`
 
 ### Reconnection Flow
 
@@ -235,13 +237,7 @@ Shorthand: pass `reconnect: true` for defaults, `reconnect: false` to disable.
 
 ### `client.onReconnect(handler): () => void`
 
-Register a handler called before each reconnection attempt. Receive the attempt number.
-
-```ts
-client.onReconnect((attempt) => {
-  console.log(`Reconnecting... attempt #${attempt}`)
-})
-```
+Register a handler called before each reconnection attempt. Receive the attempt number, beginning at 1.
 
 ### Message Queuing
 
@@ -249,13 +245,16 @@ When disconnected and reconnect is enabled:
 
 - `send()` queue messages (serialized strings)
 - `call()` reject immediately with code 503 (NOT queued)
-- On reconnect success, all queued messages are flushed in order
+- On reconnect success, all queued messages are flushed in order, BEFORE your `onOpen` joins rooms again: for messages that only members may send, use `call()` after `onOpen`
+
+### What the client does not notice
+
+- It never checks whether the server is still there. When the network disappears silently, the connection seems open for a while: `call()` fails with 408, `send()` is lost. For a message that must arrive, use `call()`.
+- It also reconnects after a deliberate close. At a logout: `client.onClose((code) => { if (code === 1008) client.close() })`.
 
 ### Auto-resubscribe
 
-Subscriptions created via `subscribe()` are stored per path with the `data` of the latest successful `subscribe()`. On successful reconnect, the client calls `call('subscribe', path, data)` for each stored subscription. Failures are silently caught and retry on the next reconnect.
-
-Order on reconnect: reset backoff → flush queued sends → initiate `subscribe` RPCs → fire `onOpen` handlers. Subscribe RPCs are in-flight (not yet confirmed) when `onOpen` runs.
+Subscriptions created via `subscribe()` are stored per path with the `data` of the latest successful `subscribe()`. On successful reconnect, the client calls `call('subscribe', path, data)` for each stored subscription. Failures (a right was taken away) are silent and retried on the next reconnect. What others sent in the meantime is lost: load it over HTTP.
 
 ---
 
@@ -324,11 +323,16 @@ client.onOpen(() => {
 ### Custom Serializer
 
 ```ts
+import { decode, encode } from '@msgpack/msgpack'
+import { createWsClient, type WsReplyMessage } from '@wooksjs/ws-client'
+
 const client = createWsClient('wss://api.example.com/ws', {
-  messageSerializer: (msg) => JSON.stringify(msg),
-  messageParser: (raw) => JSON.parse(raw),
+  messageSerializer: (msg) => encode(msg, { ignoreUndefined: true }),
+  messageParser: (raw) => decode(raw as ArrayBuffer) as WsReplyMessage,
 })
 ```
+
+Set the same format on the server. A frame for which the parser throws is dropped.
 
 ### Custom Backoff
 
@@ -377,12 +381,11 @@ console.log(response.roomId)
 | 11 | RPC IDs auto-increment starting at 1 per `WsClient` instance (not UUIDs, no per-reconnect reset). |
 | 12 | Always catch `WsClientError` from `call()` — timeout/disconnect rejections are common. |
 | 13 | Wildcard `*` is **suffix-only** (`/path/*`) — not glob/regex. Event type must match exactly. |
-| 14 | Each push is checked against all wildcard patterns (linear scan) — prefer exact paths when known. |
-| 15 | `params` comes from the server's router extraction — client does NOT parse path params. |
-| 16 | Unmatched pushes silently dropped. Handlers run sync in registration order; a handler may unregister itself or others while running. |
+| 14 | `params` comes from the server's router extraction — client does NOT parse path params. |
+| 15 | Unmatched pushes silently dropped. Handlers run sync in registration order; a handler may unregister itself or others while running. |
 
 Usage tips:
-- Enable `reconnect` in production. Set `maxRetries` for give-up scenarios (e.g. auth failures).
+- Enable `reconnect` in production.
 - Store returned unsubscribe/unregister functions; call them on teardown.
 - Use `send()` for fire-and-forget, `call()` only when a response is required.
 - Use `subscribe()` for durable subscriptions (survive reconnects).

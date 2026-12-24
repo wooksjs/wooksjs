@@ -36,22 +36,21 @@ not stripped — HTTP clients never send fragments, but `#` in a CLI/WS path is 
 
 ## Configuration
 
-Router options are passed when creating an app (`createHttpApp`, `createCliApp`, `createWfApp`) or a `Wooks` instance. Type: `TWooksOptions['router']` (= `Partial<TProstoRouterOptions>`, both exported from `wooks`).
+The options belong to the router (`Wooks`), not to the app:
 
 ```ts
-const app = createHttpApp({
-  router: {
-    ignoreTrailingSlash: true,
-    cacheLimit: 100,
-  },
-})
+import { Wooks } from 'wooks'
+
+const app = createHttpApp({}, new Wooks({ router: { ignoreTrailingSlash: true } }))
 ```
+
+`createHttpApp({ router: … })` (also `createCliApp`, `createWfApp`) works only for the first app on the shared global router. It is **ignored without a message** when the app gets a `Wooks` or another adapter, or when the shared router exists already.
 
 | Option                 | Type      | Default | Description                                                                                                                             |
 | ---------------------- | --------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `ignoreTrailingSlash`  | `boolean` | `false` | Treat `/path` and `/path/` as identical                                                                                                 |
 | `ignoreCase`           | `boolean` | `false` | Case-insensitive route matching                                                                                                         |
-| `cacheLimit`           | `number`  | `0`     | Cache up to N looked-up paths per method (0 = off)                                                                                      |
+| `cacheLimit`           | `number`  | `0`     | Cache up to N looked-up paths per method (0 = off); helps when the same paths repeat                                                    |
 | `disableDuplicatePath` | `boolean` | `false` | Registering an already-registered path THROWS instead of appending to its handler chain (param names don't count: `/u/:id` ≡ `/u/:uid`) |
 | `silent`               | `boolean` | `true`  | Router writes nothing to the console. `false` → start-up notice + duplicate-path / custom-regex warnings. Errors still throw            |
 
@@ -59,7 +58,7 @@ const app = createHttpApp({
 
 ## Parametric Routes
 
-Parameters begin with a colon (`:`).
+Parameters begin with a colon (`:`) and end at the next `/` or `-`. **A dot belongs to the name**: `/files/:name.json` has a param called `name.json` and matches everything; write `/files/:name([^.]+).json`.
 
 ```ts
 // Single parameter
@@ -101,7 +100,7 @@ app.get('/api/file/:name([a-z]+\\.txt)', handler)
 
 ## Wildcards
 
-Wildcards use asterisk (`*`). Can appear at beginning, middle, or end. Results stored under `'*'`.
+Wildcards use asterisk (`*`). Can appear at beginning, middle, or end. Results stored under `'*'`. A wildcard needs at least one character: `/static/*` does not match `/static/`, `/*` does not match `/`.
 
 ```ts
 // Match everything after /static/
@@ -110,7 +109,7 @@ app.get('/static/*', handler)
 
 // Suffix filter
 app.get('/static/*.js', handler)
-// Matches: /static/app.js, /static/vendor/lib.js
+// Matches: /static/vendor/lib.js → { '*': 'vendor/lib' } (without the suffix)
 
 // Multiple wildcards → array
 app.get('/static/*/test/*', handler)
@@ -118,22 +117,25 @@ app.get('/static/*/test/*', handler)
 
 // Wildcard with regex
 app.get('/static/*(\\d+)', handler)
-// Matches: /static/12345 (digits only)
+// Matches: /static/12345 (the whole rest is digits, not /static/12/x)
 ```
+
+**Security:** at most two wildcards per path. With three or more (`/a/*/b/*/c/*.js`) one long address can block the server for seconds.
 
 ---
 
 ## Optional Parameters
 
 Add `?` after a parameter name to make it optional. Optional parameters **must be at the end** of
-the route.
+the route, separated by `/` or `-`; anything required after them throws at registration. A part missing in
+the request is missing in `params`.
 
 ```ts
 app.get('/api/vars/:optionalKey?', handler)
-// Matches: /api/vars/ AND /api/vars/myKey
+// Matches: /api/vars, /api/vars/ AND /api/vars/myKey
 
 app.get('/api/vars/*?', handler)
-// Optional wildcard — matches: /api/vars/ AND /api/vars/anything/here
+// Optional wildcard — matches: /api/vars, /api/vars/ AND /api/vars/anything/here
 // (`:*?` is different: an optional single-segment param stored under '*' that does not cross '/')
 
 app.get('/api/vars/:v1/:v2?/:v3?', handler)
@@ -173,14 +175,7 @@ app.get('/hello/:name', () => {
 })
 ```
 
-**Signature:**
-
-```ts
-function useRouteParams<T extends Record<string, string | string[]>>(): {
-  params: T
-  get: <K extends keyof T>(name: K) => T[K]
-}
-```
+The type argument is your statement about the pattern, nothing checks it. Values arrive decoded.
 
 **Repeated params → array:**
 
@@ -209,15 +204,17 @@ Route registration returns a `TProstoRouterPathHandle` (type re-exported from `w
 `getPath()` to construct URLs from parameters:
 
 ```ts
-const { getPath } = app.get('/api/user/:name', handler)
-getPath({ name: 'John' })  // '/api/user/John'
+const user = app.get('/api/user/:name', handler)
+user.getPath({ name: 'John' })  // '/api/user/John'
 
-const { getPath } = app.get('/static/*', handler)
-getPath({ '*': 'index.html' })  // '/static/index.html'
+const files = app.get('/static/*', handler)
+files.getPath({ '*': 'index.html' })  // '/static/index.html'
 
-const { getPath } = app.get('/api/asset/:type/:type/:id', handler)
-getPath({ type: ['CJ', 'REV'], id: '443551' })  // '/api/asset/CJ/REV/443551'
+const asset = app.get('/api/asset/:type/:type/:id', handler)
+asset.getPath({ type: ['CJ', 'REV'], id: '443551' })  // '/api/asset/CJ/REV/443551'
 ```
+
+`getPath()` does not encode: pass `encodeURIComponent(value)` when a value can contain `/`, a space or `?`.
 
 **Handle properties:**
 
@@ -251,7 +248,8 @@ Matching order (fastest to slowest):
 
 Within parametric and wildcard categories, more specific routes win: non-wildcard optional routes
 before wildcards, then longest static prefix first. Registration order only breaks exact
-specificity ties — e.g. `/static/assets/*` beats `/static/*` even when registered later.
+specificity ties — e.g. `/static/assets/*` beats `/static/*` even when registered later, but of
+`/orders/:id(\\d+)` and `/orders/:slug` the first registered wins (rule 10).
 
 ---
 
@@ -268,7 +266,11 @@ app.on('GET', path, handler) // generic method
 ```
 
 Each method takes exactly one handler. Registering the same method+path twice appends to the
-route's handler chain (registering the identical handler reference again is deduped).
+route's handler chain (registering the identical handler reference again is deduped); the next
+handler runs only if the one before throws — see [event-http.md](event-http.md).
+
+`HEAD` and `OPTIONS` are not answered by a `GET` route: without a route of their own they get a 404.
+Register the same handler with `app.head(path, handler)`.
 
 ### CLI (`@wooksjs/event-cli`)
 
@@ -328,14 +330,15 @@ import { Wooks, WooksAdapterBase, getGlobalWooks, clearGlobalWooks } from 'wooks
 | 3  | Wildcards capture everything: `/static/*` matches `/static/a/b/c/d`.                                                                                                                               |
 | 4  | Colon is always a param marker — escape `\\:` for literal.                                                                                                                                         |
 | 5  | CLI paths: space and `/` are equivalent separators.                                                                                                                                                |
-| 6  | Duplicate routes accumulate into a handler chain (not replace). Within one app this is deliberate and silent; across apps see rule 13.                                                            |
-| 7  | URL decoding automatic — `%20` etc. decoded before matching; `%2F` stays encoded during matching (never splits a segment) and is decoded in extracted param values, so `/files/a%2Fb` matches `/files/:name` with `name === 'a/b'`. |
+| 6  | Duplicate routes accumulate into a handler chain (not replace); over HTTP and WebSocket the next one runs only when the one before throws, in a CLI app all of them run. Within one app this is deliberate and silent; across apps see rule 13.                                                            |
+| 7  | URL decoding automatic — `%20` etc. decoded before matching; `%2F` stays encoded during matching (never splits a segment) and is decoded in extracted param values, so `/files/a%2Fb` matches `/files/:name` with `name === 'a/b'`. An invalid escape (`%zz`) is passed on as it is. |
 | 8  | Everything after `?` ignored (router never sees `?key=value` — use `useUrlParams()`); `#` is matched literally.                                                                                    |
 | 9  | Prefer static > parametric > wildcard for speed.                                                                                                                                                   |
 | 10 | Regex constraints disambiguate overlapping routes (`:id(\\d+)` vs `:slug`): register the constrained one first, the first match in registration order serves. A regex that may match a slash (`(.+)`, `(\\D+)`, lookaheads) is tried after plain params.                                                                                                                        |
-| 11 | Use `cacheLimit` in production.                                                                                                                                                                    |
-| 12 | Use `getPath()` to build URLs, not string concat.                                                                                                                                                  |
-| 13 | Apps created without a `Wooks` (`createHttpApp()` twice; in tests: several apps in one test file, or files sharing a worker with `isolate: false`) share ONE router: a route two apps register is served by the FIRST app (the other's handler only runs after it). An app created without a `Wooks` warns ONCE PER APP when it registers a route another app on that router has, naming only the first one (`Route "GET /x" is already registered by another app on the shared router … Other routes this app shares … are not listed`), so more routes may be shared. The other app can be any app on the router, including one given `getGlobalWooks()`. An adapter built from another (`createWsApp(http)`, `createCliApp({}, http)`) belongs to that adapter's app. Same route = router identity (`/u/:id` ≡ `/u/:uid`; with `ignoreCase` also `/U` ≡ `/u`; a different param regex or optional marker = a different route); different methods never collide. Fix: `createHttpApp(opts, new Wooks())` per app, or `beforeEach(() => clearGlobalWooks())`. An app given a `Wooks`/adapter shares on purpose → never warns itself. WF steps/flows keep their own duplicate-id warning. |
+| 11 | The type in `useRouteParams<{ id: string }>()` is not checked at run time: convert and validate values, or constrain the param with a regex.                                              |
+| 12 | Build URLs with `getPath()`, and encode the values yourself.                                                                                                                                       |
+| 13 | Apps created without a `Wooks` (`createHttpApp()` twice, several apps in one test file) share ONE router: a route both have is served by the app that registered it FIRST. The later app warns once (`Route "GET /x" is already registered by another app on the shared router …`), naming only the first such route. Fix: `createHttpApp(opts, new Wooks())` per app, or `beforeEach(() => clearGlobalWooks())` and create the app after it. |
+| 14 | Same route = same pattern apart from param names (`/u/:id` ≡ `/u/:uid`; a different regex or `?` is a different route). Different methods never collide, so HTTP, CLI, WS and workflows can share a router. An app that was given a `Wooks` or an adapter shares on purpose and never warns. |
 
 ---
 
