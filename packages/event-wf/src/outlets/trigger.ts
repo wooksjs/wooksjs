@@ -7,7 +7,7 @@ import { useBody } from '@wooksjs/http-body'
 
 import type { WfPauseRequest } from '../pause-request'
 
-import { createWfAccess, hasAccessLists } from './access'
+import { createWfAccess, hasAccessLists, runsFlow } from './access'
 import { wfTriggerError } from './errors'
 import type { WfRefusal } from './errors'
 import { outletsRegistryKey, wfFinishedKey } from './outlet-context'
@@ -44,13 +44,16 @@ interface TriggerRequest {
   /** That cookie's token is spent (finish, out-of-band pause): expire it once the request succeeded. */
   clearCookie?: boolean
   /**
-   * A start (`wfid`) whose token came only from the cookie: a token refused as gone or invalid
-   * is ignored and the request runs as the start it asked for.
+   * The token came only from the cookie: the browser sends it with every request, so it may have
+   * nothing to do with this one (see `IGNORED`).
    */
-  startOverDeadCookie: boolean
+  cookieOnly: boolean
 }
 
-/** A dead cookie token ignored by a start (see `startOverDeadCookie`). */
+/**
+ * A `cookieOnly` token that counts as absent: of a flow the access lists refuse here, or — on a
+ * request with a `wfid` — of another flow than that, gone, or invalid.
+ */
 const IGNORED = Symbol('ignored token')
 
 /** Attributes of the state-token cookie (the same when it is set and when it is expired). */
@@ -125,12 +128,7 @@ export async function handleWfOutletRequest(
     cookieHoldsToken:
       tokenWrite === 'cookie' && typeof token === 'string' && getCookie(tokenName) === token,
     // Never a token the client sent explicitly (body / query): only a cookie the browser kept
-    startOverDeadCookie:
-      tokenSource === 'cookie' &&
-      wfid !== undefined &&
-      wfid !== '' &&
-      !body?.[tokenName] &&
-      !queryParams.get(tokenName),
+    cookieOnly: tokenSource === 'cookie' && !body?.[tokenName] && !queryParams.get(tokenName),
   }
   // Everything that reads or writes state, or delivers, runs inside `around`.
   const run = () => runTrigger(config, deps, request)
@@ -160,6 +158,7 @@ async function runTrigger(
   const strategyRegistry = stateConfig.registry
   const response = useResponse()
   const listsSet = hasAccessLists(config)
+  const asksStart = wfid !== undefined && wfid !== ''
 
   /**
    * The resumed token: its strategy `name` and `raw` handle, the `restores` already spent on
@@ -206,7 +205,7 @@ async function runTrigger(
       return resumed
     }
   }
-  if (wfid !== undefined && wfid !== '') {
+  if (asksStart) {
     // --- START ---
     if (typeof wfid !== 'string') {
       throw wfTriggerError({ code: 'WF_INVALID' })
@@ -247,16 +246,13 @@ async function runTrigger(
   throw wfTriggerError({ code: 'WF_MISSING' })
 
   /**
-   * --- RESUME --- the run behind `token`. Returns `IGNORED` instead of refusing a dead cookie
-   * token on a start (`startOverDeadCookie`): the request then runs as the start it asked for.
+   * --- RESUME --- the run behind `token`, or `IGNORED`: the request then runs as if it had been
+   * sent without that token.
    */
   async function resume(): Promise<unknown> {
-    /** Refuses the token — or ignores a dead cookie token that a start does not need. */
+    /** Refuses the token — or ignores it. A dead one with no `wfid` is refused: the run is over. */
     const refuse = (refusal: WfRefusal): typeof IGNORED => {
-      if (
-        request.startOverDeadCookie &&
-        (refusal.code === 'WF_EXPIRED' || refusal.code === 'WF_INVALID_TOKEN')
-      ) {
+      if (request.cookieOnly && (asksStart || refusal.code === 'WF_FORBIDDEN')) {
         return IGNORED
       }
       throw wfTriggerError(refusal)
@@ -274,14 +270,18 @@ async function runTrigger(
         ? EXPIRED
         : access?.resume(candidate.schemaId)
 
-    // Gate (and `beforeResume`) BEFORE consuming: a token refused here (e.g.
+    // Gate (and `beforeResume`) BEFORE consuming: a token refused or ignored here (e.g.
     // minted by a public flow, replayed on a protected trigger) must stay
     // usable on the trigger it belongs to.
-    if (access || config.beforeResume) {
+    const mayBeForeign = request.cookieOnly && asksStart
+    if (access || config.beforeResume || mayBeForeign) {
       const peeked = await strategy.retrieve(unwrapped.raw)
       const peekRefusal = await gate(peeked)
       if (peekRefusal) {
         return refuse(peekRefusal)
+      }
+      if (mayBeForeign && !(await runsFlow(wfid, (peeked as WfState).schemaId, deps, ctx))) {
+        return IGNORED
       }
       await config.beforeResume?.(peeked as WfState, { strategy: unwrapped.name })
     }

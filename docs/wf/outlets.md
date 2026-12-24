@@ -448,7 +448,7 @@ Replay protection on a leaked `HandleStateStrategy` token: the workflow record a
 
 ### Resume Semantics
 
-When an access list (`allow` / `resumeOnly` / `startOnly` / `block`) or [`beforeResume`](#transactions-and-envelopes) is set, the trigger first reads the state with `strategy.retrieve()`, checks it against the lists (see [Access Control](#access-control)) and then calls `beforeResume`; a refused token is **not** consumed. A custom `WfStateStrategy` must therefore implement `retrieve()` as a side-effect-free read that never invalidates the handle. The trigger then consumes the state atomically (`consumeEntry()` when the strategy implements both `consumeEntry()` and `persistEntry()`, else `consume()`) before running the step handler. After the step returns, the engine re-persists under the **same** handle so the URL `wfs` stays live for the duration of the workflow, except for an [out-of-band](#tokendelivery) pause, a [renewal](#renewing-the-token) or a [strategy swap](#swapping-strategies), which get a new handle.
+When an access list (`allow` / `resumeOnly` / `startOnly` / `block`) or [`beforeResume`](#transactions-and-envelopes) is set, or a request with `wfid` brings its token only in the cookie, the trigger first reads the state with `strategy.retrieve()`, checks it against the lists (see [Access Control](#access-control)) and then calls `beforeResume`; a refused token is **not** consumed. A custom `WfStateStrategy` must therefore implement `retrieve()` as a side-effect-free read that never invalidates the handle. The trigger then consumes the state atomically (`consumeEntry()` when the strategy implements both `consumeEntry()` and `persistEntry()`, else `consume()`) before running the step handler. After the step returns, the engine re-persists under the **same** handle so the URL `wfs` stays live for the duration of the workflow, except for an [out-of-band](#tokendelivery) pause, a [renewal](#renewing-the-token) or a [strategy swap](#swapping-strategies), which get a new handle.
 
 A replay that loses the race against a concurrent resume — or a request after the workflow has finished — is refused with **410 Gone**, code `WF_EXPIRED`. With `EncapsulatedStateStrategy`, `consume()` is a stateless no-op (see the security note above) and the token remains replayable until TTL.
 
@@ -463,7 +463,7 @@ The trigger **throws** every refusal as an `HttpError`, so app error handlers (m
 
 | Code | Status | When | `params` |
 | --- | --- | --- | --- |
-| `WF_MISSING` | 400 | neither `wfs` nor `wfid` was sent | — |
+| `WF_MISSING` | 400 | neither `wfs` nor `wfid` was sent (a cookie token of a flow refused here [counts as absent](#token-configuration)) | — |
 | `WF_INVALID` | 400 | `wfid` is not a string; or it holds `%` / `?` while lists are set and the deps have no `resolveSchemaId` | — |
 | `WF_INVALID_TOKEN` | 410 | the token is malformed or names no configured strategy | — |
 | `WF_EXPIRED` | 410 | the token's state is gone: expired, already used, or never existed | — |
@@ -535,13 +535,17 @@ A restore puts back the state from before the resumed run, so every step of that
 - `'body'` (default) — merges the token into the JSON response body
 - `'cookie'` — sets an httpOnly cookie (`SameSite=Strict`, `Path=/`)
 
-A token in the request wins over `wfid`: a request that carries a live token resumes that run. With `'cookie'`, the browser keeps sending its cookie, so the trigger makes sure a dead cookie never blocks a start.
+A token in the request wins over `wfid`: a request that carries a live token resumes that run. With `'cookie'`, the browser sends its cookie with every request, also with one that has nothing to do with that run, so a token that came **only** from the cookie can count as absent:
 
 - **Spent by this request:** when a resume finishes the run, or pauses it [out of band](#tokendelivery), and the whole request succeeded, the trigger expires the cookie if it holds exactly the resumed token.
-- **Dead on a start:** a request that carries `wfid` and whose token came **only** from the cookie ignores that token when it is refused as gone or malformed (`WF_EXPIRED` / `WF_INVALID_TOKEN`). The request runs as the start it asked for, with the start's own access checks. Its response sets the new token on an in-band pause, like any start. A token sent in the body or query is never ignored.
-- **Dead on a resume:** a request without `wfid` still answers 410 and leaves the cookie alone, so a double submit cannot lose the token that the other request keeps or restores.
+- **Of another workflow:** a request with `wfid` ignores a cookie token whose run belongs to another registered flow than the one `wfid` runs. `{ wfid: 'recover' }` starts `recover` while the browser still holds the cookie of a paused `login`. For a parametric flow (`user/:id`) the registered flow counts, not its parameters: `user/2` resumes a paused `user/1`.
+- **Not allowed on this trigger:** a cookie token whose flow the access lists refuse here is ignored, with or without `wfid`. A request that carries nothing else is refused with 400 `WF_MISSING`.
+- **Dead on a start:** a request with `wfid` ignores a cookie token that is gone or malformed (`WF_EXPIRED` / `WF_INVALID_TOKEN`).
+- **Dead on a resume:** a request without `wfid` answers 410 and leaves the cookie alone, so a double submit cannot lose the token that the other request keeps or restores.
 
-A token refused with 403 `WF_FORBIDDEN` is never ignored: it still works on the trigger it belongs to. Send `wfid` only to start. A resume that also sends `wfid` starts a new run when its cookie token is gone. That includes a client that resumes through the cookie by sending `wfid`, as `@atscript/vue-wf` `start()` does with cookie transport to resume after a reload. If another request of the same run is in flight, that request has consumed the token, so the client forks a **new** run. It is the same browser and the same principal, so nothing is bypassed. Clients should not start while a request of the run is in flight.
+A request whose cookie token is ignored runs exactly as if it had been sent without the cookie: a start passes its own access checks, and its in-band pause sets the new token. The run behind the ignored token is not consumed and stays resumable where it belongs, until its expiry, but once the cookie is replaced this browser no longer holds its token. A token sent in the body or query is never ignored.
+
+Send `wfid` only to start. A resume that also sends `wfid` starts a new run when its cookie token is gone. That includes a client that resumes through the cookie by sending `wfid`, as `@atscript/vue-wf` `start()` does with cookie transport to resume after a reload. If another request of the same run is in flight, that request has consumed the token, so the client forks a **new** run. It is the same browser and the same principal, so nothing is bypassed. Clients should not start while a request of the run is in flight.
 
 Give each cookie trigger that does not share the same `state` its own `token.name`. The cookie path cannot be set, so every in-band pause of any such trigger sets the cookie of that name and replaces the token another trigger left there.
 

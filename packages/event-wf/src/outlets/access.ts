@@ -105,6 +105,27 @@ export function createResolver(
   }
 }
 
+/**
+ * Whether a start of `wfid` runs the flow a stored state belongs to (`schemaId`). Without a
+ * resolver the stored id is matched as a route pattern: in doubt it is the same flow.
+ */
+export async function runsFlow(
+  wfid: unknown,
+  schemaId: string,
+  deps: Pick<WfStartRunner, 'resolveSchemaId'>,
+  eventContext: unknown,
+): Promise<boolean> {
+  if (typeof wfid !== 'string') {
+    return false
+  }
+  const resolve = createResolver(deps, eventContext)
+  if (!resolve) {
+    return fallbackBlockMatcher([schemaId])(wfid)
+  }
+  const flowId = await resolve(wfid)
+  return flowId !== undefined && normalizeWfId(flowId) === normalizeWfId(schemaId)
+}
+
 /** The message of a `WF_FORBIDDEN` refusal, by reason. */
 const FORBIDDEN_MSG = { 'not-allowed': 'is not allowed', blocked: 'is blocked' } as const
 

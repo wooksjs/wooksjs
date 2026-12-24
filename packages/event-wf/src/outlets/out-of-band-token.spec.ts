@@ -620,17 +620,11 @@ describe('cookie transport — a dead cookie never blocks a start', () => {
     }
   })
 
-  it('a live cookie still wins over wfid; a cookie refused 403 is not ignored', async () => {
-    const { config, post } = setup()
+  it('a live cookie of the requested flow still wins over wfid', async () => {
+    const { post } = setup()
     const start = await post({ wfid: 'invite' })
-    // live: the cookie's run is resumed, wfid is not used
     const resumed = await post({ wfid: 'invite', input: { email: 'x@example.com' } }, start.token)
     expect(resumed.result).toEqual({ sent: true, outlet: 'email' })
-
-    const other = await post({ wfid: 'invite' })
-    const strict = caller({ ...config, startOnly: ['invite'] }, makeHandle())
-    const refused = await strict({ wfid: 'invite' }, other.token)
-    expect(refused.error?.body?.code).toBe('WF_FORBIDDEN')
   })
 
   it('a start over a dead cookie that pauses out of band or finishes leaves the cookie alone', async () => {
