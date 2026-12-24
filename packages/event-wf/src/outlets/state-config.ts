@@ -101,6 +101,10 @@ export function pauseStrategy(
   return { name, strategy }
 }
 
+/** The error text for a pause that no outlet can deliver, from the trigger and from `mintWfToken()`. */
+export const NO_OUTLET_MESSAGE =
+  'The step asked for input without naming an outlet (use outletHttp() or outlet())'
+
 /**
  * The `wfid` the run was started with, as the caller spelled it. A cookie token is resumed only by
  * a request for that id: the flow an id resolves to can change, and one flow can serve many ids.

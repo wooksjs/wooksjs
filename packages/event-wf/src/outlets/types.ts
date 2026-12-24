@@ -23,8 +23,8 @@ export interface WfOutletTriggerConfig {
    * Flows that may be started or resumed through this trigger — fails closed:
    * a flow is admitted only if an entry equals its **registered id** (the
    * pattern for a parametric flow, e.g. `'user/:id'`), ignoring leading
-   * slashes. Omitted: every flow is allowed. `[]`: none. Full rules: Outlets
-   * guide → "Access Control".
+   * slashes. Omitted: every flow is allowed. `[]`: none. Full rules: docs page
+   * "Restrict a Trigger".
    */
   allow?: string[]
   /**
@@ -39,8 +39,8 @@ export interface WfOutletTriggerConfig {
    * - resume — admitted when an entry equals the flow's **registered id**
    *   (ignoring leading slashes), like `allow`.
    *
-   * `block` still wins over both. `[]`: no effect. Full rules: Outlets guide →
-   * "Access Control".
+   * `block` still wins over both. `[]`: no effect. Full rules: docs page
+   * "Restrict a Trigger".
    */
   resumeOnly?: string[]
   /**
@@ -56,15 +56,15 @@ export interface WfOutletTriggerConfig {
    *   flow registered under exactly it. Wins over `allow`.
    *
    * `block` still wins over both. `[]`: no effect. A flow in both `startOnly`
-   * and `resumeOnly` can be neither started nor resumed. Full rules: Outlets
-   * guide → "Access Control".
+   * and `resumeOnly` can be neither started nor resumed. Full rules: docs page
+   * "Restrict a Trigger".
    */
   startOnly?: string[]
   /**
    * Flows refused on start and on resume through this trigger: for every
    * entry, the flow that id runs plus the flow registered under exactly it
    * (`'user/42'` blocks the whole `'user/:id'` flow). Wins over `allow`,
-   * `resumeOnly` and `startOnly`. Full rules: Outlets guide → "Access Control".
+   * `resumeOnly` and `startOnly`. Full rules: docs page "Restrict a Trigger".
    */
   block?: string[]
   /**
@@ -104,7 +104,7 @@ export interface WfOutletTriggerConfig {
    * pre-step state under the same token so it can be retried — at most `maxRestores` times,
    * never extending its lifetime. (A state already re-persisted under the same handle needs no
    * restore.) **Rolls back everything the step wrote to the workflow context, including attempt
-   * counters.** Full semantics: Outlets guide → "Retrying a failed resume".
+   * counters.** Full semantics: docs page "Failed Requests".
    */
   restoreOnError?: boolean | ((error: unknown) => boolean)
   /** Hard cap on `restoreOnError` restores per handle (default `3`). */
@@ -223,8 +223,8 @@ export interface WfStartRunner {
    * Resolve a caller-supplied workflow ID to the registered flow `start()`
    * would run, or `undefined` (`WooksWf.resolveSchemaId`). The trigger passes
    * the same `eventContext` it passes to `start()`. Strongly recommended:
-   * without it the access lists fall back to a conservative check (Outlets
-   * guide → "Access Control").
+   * without it the access lists fall back to a conservative check (docs page
+   * "Restrict a Trigger").
    */
   resolveSchemaId?(
     wfid: string,

@@ -14,6 +14,7 @@ import type { WfRefusal } from './errors'
 import { outletsRegistryKey, wfFinishedKey } from './outlet-context'
 import { consumeWithExpiry, restoreConsumedState, restoreCount, snapshotState } from './restore'
 import {
+  NO_OUTLET_MESSAGE,
   defaultStrategy,
   mintedExpiry,
   normalizeStateConfig,
@@ -396,7 +397,7 @@ async function runTrigger(
           code: 'WF_UNKNOWN_OUTLET',
           message:
             outletReq.outlet === undefined
-              ? 'The step asked for input without naming an outlet (use outletHttp() or outlet())'
+              ? NO_OUTLET_MESSAGE
               : `Unknown outlet: '${outletReq.outlet}'`,
           params: { outlet: outletReq.outlet },
         })

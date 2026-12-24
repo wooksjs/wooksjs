@@ -53,7 +53,13 @@ export function getContextInjector<N = TContextInjectorHooks>(): ContextInjector
  *   with<T>(name: string, attrs: Record<string, any>, cb: () => T): T {
  *     return tracer.startActiveSpan(name, (span) => {
  *       span.setAttributes(attrs)
- *       try { return cb() } finally { span.end() }
+ *       const result = cb()
+ *       // an async handler returns a promise: the span ends when it is settled
+ *       if (result instanceof Promise) {
+ *         return result.finally(() => span.end()) as T
+ *       }
+ *       span.end()
+ *       return result
  *     })
  *   }
  * }

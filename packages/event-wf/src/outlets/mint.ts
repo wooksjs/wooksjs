@@ -5,6 +5,7 @@ import type { WfPauseRequest } from '../pause-request'
 
 import { createResolver } from './access'
 import {
+  NO_OUTLET_MESSAGE,
   WF_REQUESTED_ID_KEY,
   defaultStrategy,
   normalizeStateConfig,
@@ -111,6 +112,9 @@ export async function mintWfToken(
       input: options.input,
       ttl: options.ttl,
       strategy: (pause) => {
+        if (pause.outlet === undefined) {
+          throw new Error(NO_OUTLET_MESSAGE)
+        }
         const picked = pauseStrategy(stateConfig.registry, pause)
         finalName = picked.name
         return picked.strategy

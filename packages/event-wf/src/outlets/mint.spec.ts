@@ -70,11 +70,13 @@ function makeApp() {
       return outletHttp({ fields: ['otp'] })
     },
   })
+  app.step('plain', { handler: () => ({ inputRequired: { fields: ['name'] } }) })
   app.step('instant', { handler: () => undefined })
   app.flow('onboard', ['invite', 'accept'])
   app.flow('flaky', ['flaky'])
   app.flow('escalated', ['escalate'])
   app.flow('instant', ['instant'])
+  app.flow('plain', ['plain'])
   return app
 }
 
@@ -103,6 +105,14 @@ describe('mintWfToken', () => {
     expect(step1.body).toMatchObject({ fields: ['name'] })
     const step2 = await resume(app, cfg, { wfs: step1.body.wfs, input: { name: 'Ann' } })
     expect(step2.body).toEqual({ finished: true })
+  })
+
+  it('a step that names no outlet is refused with the text of the trigger', async () => {
+    const minted = mintWfToken(makeApp(), {
+      wfid: 'plain',
+      state: new HandleStateStrategy({ store: new WfStateStoreMemory() }),
+    })
+    await expect(minted).rejects.toThrow('without naming an outlet')
   })
 
   it('persists the trigger meta (outlet) plus extra meta, and honours ttl', async () => {
