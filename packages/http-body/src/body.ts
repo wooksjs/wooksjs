@@ -1,7 +1,7 @@
 import { cached, defineWook } from '@wooksjs/event-core'
 import type { EventContext } from '@wooksjs/event-core'
+import type { TBodyStreamOptions } from '@wooksjs/event-http'
 import {
-  EHttpStatusCode,
   HttpError,
   seedRawBody,
   useHeaders,
@@ -10,7 +10,18 @@ import {
 } from '@wooksjs/event-http'
 import { Buffer } from 'buffer'
 
+import type { TPartsLimits } from './multipart'
+import { BodyPart, boundaryOf, readParts } from './multipart'
 import { safeJsonParse } from './utils/safe-json'
+
+/** Options of `useBody().parts()`. */
+export interface TPartsOptions extends TBodyStreamOptions, TPartsLimits {}
+
+/** Options of `useBody().file()`. */
+export interface TFileOptions extends TBodyStreamOptions {
+  /** The form field holding the file. Default: the first file of the form. */
+  field?: string
+}
 
 /** Short names for common Content-Type values. */
 export type KnownContentType =
@@ -68,14 +79,7 @@ function formDataParser(v: string, contentType: string): Record<string, unknown>
   const MAX_KEY_LENGTH = 100 // bytes
   const MAX_VALUE_LENGTH = 100 * 1024 // 100 KB per field
 
-  /* boundary detection */
-  const m = /boundary=(?:"([^"]+)"|([^;]+))/iu.exec(contentType)
-  const boundary = (m?.[1] ?? m?.[2])?.trim()
-  if (!boundary) {
-    throw new HttpError(EHttpStatusCode.BadRequest, 'form-data boundary not recognized')
-  }
-
-  const parts = v.trim().split(`--${boundary}`)
+  const parts = v.trim().split(`--${boundaryOf(contentType)}`)
   const result = Object.create(null) as Record<string, unknown>
 
   let key = ''
@@ -189,11 +193,64 @@ export const useBody = defineWook((ctx: EventContext) => bodyApi(ctx, false))
 
 /** `ownParse`: parse in `ctx` itself, never reading a parent's parsed body through. */
 function bodyApi(ctx: EventContext, ownParse: boolean) {
-  const { rawBody } = useRequest(ctx)
+  const { rawBody, bodyStream } = useRequest(ctx)
+  const is = (type: KnownContentType | (string & {})) =>
+    ctx.get(contentTypeSlot).includes(CONTENT_TYPE_MAP[type] || type)
+
+  const parts = (opts?: TPartsOptions): AsyncGenerator<BodyPart> => {
+    if (!is('form-data')) {
+      throw new HttpError(415, 'Expected a multipart/form-data body')
+    }
+    const boundary = boundaryOf(ctx.get(contentTypeSlot))
+    return readParts(bodyStream(opts), boundary, opts)
+  }
+
+  const file = async (opts?: TFileOptions): Promise<BodyPart> => {
+    if (!is('form-data')) {
+      return new BodyPart('', undefined, ctx.get(contentTypeSlot), bodyStream(opts))
+    }
+    const form = parts(opts)
+    for (;;) {
+      const { done, value: part } = await form.next()
+      if (done) {
+        throw new HttpError(400, opts?.field ? `No file "${opts.field}" sent` : 'No file sent')
+      }
+      // (a file input left empty is sent with the file name "")
+      if (part.filename && (!opts?.field || part.name === opts.field)) {
+        // what follows the file is not read
+        part.stream.once('close', () => void form.return(undefined))
+        return part
+      }
+    }
+  }
 
   return {
-    is: (type: KnownContentType | (string & {})) =>
-      ctx.get(contentTypeSlot).includes(CONTENT_TYPE_MAP[type] || type),
+    is,
+    /**
+     * The fields and files of a `multipart/form-data` body, one after the other, as they arrive: for
+     * files too large to keep in memory. Read a part before the next one is asked for; one that
+     * was not read is skipped. All other content types are a 415.
+     *
+     * @example
+     * ```ts
+     * for await (const part of parts({ maxSize: 50_000_000 })) {
+     *   if (part.filename) await part.saveTo(join(dir, randomUUID()))
+     *   else if (part.filename === undefined) fields[part.name] = await part.text()
+     * }
+     * ```
+     */
+    parts,
+    /**
+     * The one uploaded file: the first file of a form (or that of `field`), or the whole body when it
+     * is not a form (`fetch(url, { method: 'POST', body: file })`). No file in the form is a 400.
+     *
+     * @example
+     * ```ts
+     * const upload = await file({ maxSize: 50_000_000 })
+     * const bytes = await upload.saveTo(join(dir, randomUUID()))
+     * ```
+     */
+    file,
     parseBody: <T>() =>
       (ownParse ? ctx.getOwn(parsedBodySlot) : ctx.get(parsedBodySlot)) as Promise<T>,
     rawBody,

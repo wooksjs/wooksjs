@@ -112,10 +112,10 @@ describe('rawBody reader', () => {
 
   it('refreshes the read timeout on every chunk', async () => {
     const req = makeReq()
-    const p = readBody(req, { readTimeoutMs: 40 })
+    const p = readBody(req, { readTimeoutMs: 400 })
     for (let i = 0; i < 4; i++) {
       req.write('x')
-      await new Promise((r) => setTimeout(r, 20))
+      await new Promise((r) => setTimeout(r, 150))
     }
     req.end('y')
     expect((await p).toString()).toBe('xxxxy')

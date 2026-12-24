@@ -71,11 +71,11 @@ function readRawBody(req: IncomingMessage, limit: number, timeoutMs: number): Pr
       return
     }
     if (req.destroyed) {
-      reject(new HttpError(408, 'Request body timeout'))
+      reject(bodyTimeout())
       return
     }
     let done = false
-    const timer = timeoutMs === 0 ? null : setTimeout(() => onAbort(), timeoutMs)
+    const timer = hasTimeout(timeoutMs) ? setTimeout(() => onAbort(), timeoutMs) : null
     const finish = (error?: HttpError) => {
       if (done) {
         return
@@ -105,13 +105,22 @@ function readRawBody(req: IncomingMessage, limit: number, timeoutMs: number): Pr
       chunks.push(chunk)
     }
     const onEnd = () => finish()
-    const onAbort = () => finish(new HttpError(408, 'Request body timeout'))
+    const onAbort = () => finish(bodyTimeout())
     req.on('data', onData)
     req.on('end', onEnd)
     req.on('error', onAbort)
     req.on('close', onAbort)
     req.resume()
   })
+}
+
+function bodyTimeout(): HttpError {
+  return new HttpError(408, 'Request body timeout')
+}
+
+/** `0` and `Infinity` turn a timeout off (Node would fire a timer of `Infinity` at once). */
+function hasTimeout(ms: number): boolean {
+  return ms > 0 && Number.isFinite(ms)
 }
 
 function ignoreChunk(): void {}
@@ -141,6 +150,12 @@ export function discardBodyAfterResponse(req: IncomingMessage, response: HttpRes
     const res = response.getRawRes(true)
     closeWhenDone = !res.shouldKeepAlive
     res.shouldKeepAlive = true
+    if (closeWhenDone) {
+      req.once('end', () => {
+        // all of it arrived before the answer: that can close the connection as usual
+        res.shouldKeepAlive = res.headersSent
+      })
+    }
   }
   response.onClose(() => {
     const timer = setTimeout(() => req.destroy(), REFUSED_BODY_LINGER_MS).unref()
@@ -177,12 +192,20 @@ function refuseBody(ctx: EventContext, req: IncomingMessage): void {
   }
 }
 
+/** Set once the body was handed out as a stream: it cannot be read again. */
+const bodyStreamedKey = key<boolean>('http.bodyStreamed')
+const BODY_STREAMED = 'The request body was already handed out as a stream'
+const isBodyStreamed = (ctx: EventContext) => ctx.has(bodyStreamedKey) && ctx.get(bodyStreamedKey)
+
 /** @internal The body as sent, already in memory (an in-process `fetch()`): read instead of `req`. */
 export const receivedBodyKey = key<Buffer>('http.receivedBody')
 
 /** @internal Exported for test pre-seeding — use {@link seedRawBody} instead. */
 export const rawBodySlot = cached(async (ctx: EventContext): Promise<Buffer> => {
   const req = ctx.get(httpKind.keys.req)
+  if (isBodyStreamed(ctx)) {
+    throw new Error(BODY_STREAMED)
+  }
   try {
     return await readBody(ctx, req)
   } catch (error) {
@@ -190,6 +213,18 @@ export const rawBodySlot = cached(async (ctx: EventContext): Promise<Buffer> => 
     throw error
   }
 })
+
+/** Refuses a body whose `Content-Encoding`s cannot be undone, or too many of them. */
+function checkEncodings(encs: readonly string[]): void {
+  if (encs.length > MAX_ENCODINGS) {
+    throw new HttpError(415, 'Too many Content-Encodings')
+  }
+  for (const enc of encs) {
+    if (!compressors[enc]) {
+      throw new HttpError(415, `Unsupported Content-Encoding "${enc}"`)
+    }
+  }
+}
 
 async function readBody(ctx: EventContext, req: IncomingMessage): Promise<Buffer> {
   const encs = ctx.get(contentEncodingsSlot)
@@ -208,15 +243,7 @@ async function readBody(ctx: EventContext, req: IncomingMessage): Promise<Buffer
     throw new HttpError(413, 'Payload Too Large')
   }
 
-  /* fast-fail if any encoding is not supported, or too many are stacked */
-  if (encs.length > MAX_ENCODINGS) {
-    throw new HttpError(415, 'Too many Content-Encodings')
-  }
-  for (const enc of encs) {
-    if (!compressors[enc]) {
-      throw new HttpError(415, `Unsupported Content-Encoding "${enc}"`)
-    }
-  }
+  checkEncodings(encs)
 
   const received = ctx.has(receivedBodyKey) ? ctx.get(receivedBodyKey) : undefined
   if (received && received.byteLength > upfrontLimit) {
@@ -254,6 +281,204 @@ async function inflate(encs: readonly string[], raw: Buffer, maxInflated: number
     throw error instanceof HttpError ? error : new HttpError(400, 'Malformed compressed body')
   }
   return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, bytes)
+}
+
+/** Options of `useRequest().bodyStream()`. */
+export interface TBodyStreamOptions {
+  /** More bytes than this is a 413, as sent and as decompressed. Default: `maxInflated`. */
+  maxSize?: number
+  /**
+   * No bytes from the client for this long is a 408 (`0`: no timeout); time the reader takes does
+   * not count. Default: `readTimeoutMs`.
+   */
+  readTimeoutMs?: number
+}
+
+/**
+ * The bytes of `req` as they arrive, paused while nobody reads. Refused (too many bytes, a stall, a
+ * premature close) or abandoned by its reader, the rest of the request goes to `discard`.
+ */
+class RequestBodyStream extends Readable {
+  private bytes = 0
+
+  private timer?: NodeJS.Timeout
+
+  private finished = false
+
+  constructor(
+    private readonly req: IncomingMessage,
+    private readonly opts: Required<TBodyStreamOptions>,
+    private readonly discard: () => void,
+  ) {
+    super()
+    req.pause()
+    req.on('data', this.onData)
+    req.on('end', this.onEnd)
+    req.on('error', this.onAbort)
+    req.on('close', this.onAbort)
+  }
+
+  private readonly onData = (chunk: Buffer) => {
+    this.bytes += chunk.length
+    if (this.bytes > this.opts.maxSize) {
+      this.destroy(new HttpError(413, 'Payload Too Large'))
+      return
+    }
+    if (this.push(chunk)) {
+      this.timer?.refresh()
+    } else {
+      this.req.pause()
+      clearTimeout(this.timer)
+      this.timer = undefined
+    }
+  }
+
+  private readonly onEnd = () => {
+    this.finished = true
+    this.release()
+    this.push(null)
+  }
+
+  private readonly onAbort = () => {
+    this.destroy(bodyTimeout())
+  }
+
+  private release() {
+    clearTimeout(this.timer)
+    this.req.off('data', this.onData)
+    this.req.off('end', this.onEnd)
+    this.req.off('error', this.onAbort)
+    this.req.off('close', this.onAbort)
+  }
+
+  override _read() {
+    if (this.finished) {
+      return
+    }
+    if (this.req.readableEnded) {
+      this.onEnd()
+      return
+    }
+    if (this.req.destroyed) {
+      this.onAbort()
+      return
+    }
+    if (!this.timer && hasTimeout(this.opts.readTimeoutMs)) {
+      this.timer = setTimeout(this.onAbort, this.opts.readTimeoutMs)
+    }
+    this.req.resume()
+  }
+
+  override _destroy(error: Error | null, done: (error?: Error | null) => void) {
+    if (!this.finished) {
+      this.finished = true
+      this.release()
+      this.discard()
+    }
+    done(error)
+  }
+}
+
+/** Decompresses `source`, at most `maxSize` bytes. */
+async function* inflateStream(
+  encs: readonly string[],
+  source: Readable,
+  maxSize: number,
+): AsyncGenerator<Buffer> {
+  let bytes = 0
+  try {
+    for await (const chunk of await uncompressBodyStream(encs, source)) {
+      bytes += chunk.byteLength
+      if (bytes > maxSize) {
+        throw new HttpError(413, 'Inflated body too large')
+      }
+      yield chunk
+    }
+  } catch (error) {
+    throw error instanceof HttpError ? error : new HttpError(400, 'Malformed compressed body')
+  } finally {
+    source.destroy()
+  }
+}
+
+function openBodyStream(ctx: EventContext, opts?: TBodyStreamOptions): Readable {
+  if (isBodyStreamed(ctx)) {
+    throw new Error(BODY_STREAMED)
+  }
+  const limits = ctx.has(httpKind.keys.requestLimits)
+    ? ctx.get(httpKind.keys.requestLimits)
+    : undefined
+  const maxSize = opts?.maxSize ?? limits?.maxInflated ?? DEFAULT_LIMITS.maxInflated
+  const readTimeoutMs = opts?.readTimeoutMs ?? limits?.readTimeoutMs ?? DEFAULT_LIMITS.readTimeoutMs
+
+  if (ctx.has(rawBodySlot)) {
+    // read before, or seeded
+    return withoutCrash(Readable.from(checkedBody(ctx, maxSize), { objectMode: false }))
+  }
+  ctx.set(bodyStreamedKey, true)
+  const req = ctx.get(httpKind.keys.req)
+  const encs = ctx.get(contentEncodingsSlot)
+  const received = ctx.has(receivedBodyKey) ? ctx.get(receivedBodyKey) : undefined
+  try {
+    if ((received?.byteLength ?? Number(req.headers['content-length'] ?? 0)) > maxSize) {
+      throw new HttpError(413, 'Payload Too Large')
+    }
+    checkEncodings(encs)
+    if (!encodingSupportsStream(encs)) {
+      throw new HttpError(415, 'Content-Encoding cannot be streamed')
+    }
+  } catch (error) {
+    refuseBody(ctx, req)
+    throw error
+  }
+  const source = received
+    ? Readable.from(received.byteLength > 0 ? [received] : [], { objectMode: false })
+    : streamRequest(ctx, req, { maxSize, readTimeoutMs })
+  return withoutCrash(
+    ctx.get(isCompressedSlot)
+      ? Readable.from(inflateStream(encs, source, maxSize), { objectMode: false })
+      : source,
+  )
+}
+
+function streamRequest(
+  ctx: EventContext,
+  req: IncomingMessage,
+  opts: Required<TBodyStreamOptions>,
+): Readable {
+  const response = ctx.get(httpKind.keys.response)
+  const source = new RequestBodyStream(req, opts, () => {
+    if (!response) {
+      req.destroy()
+    } else if (!req.destroyed) {
+      discardRest(req)
+    }
+  })
+  if (response) {
+    // answered before all of it was read: nobody reads on, and the rest is discarded
+    response.onClose(({ finished }) => source.destroy(finished ? undefined : bodyTimeout()))
+    discardBodyAfterResponse(req, response)
+  }
+  // (when decompressed, it is read only once the reader starts)
+  return withoutCrash(source)
+}
+
+/**
+ * A stream that fails while nobody listens (a client gone before the handler reads) must not end
+ * the process; whoever reads it later still gets the error.
+ */
+function withoutCrash(stream: Readable): Readable {
+  return stream.on('error', () => undefined)
+}
+
+async function* checkedBody(ctx: EventContext, maxSize: number): AsyncGenerator<Buffer> {
+  const body = await ctx.get(rawBodySlot)
+  if (body.byteLength > maxSize) {
+    throw new HttpError(413, 'Payload Too Large')
+  }
+  if (body.byteLength > 0) {
+    yield body
+  }
 }
 
 /** @internal The client as resolved through the app's `trustProxy` (see `resolveForwarded`). */
@@ -376,6 +601,20 @@ export const useRequest = defineWook((ctx: EventContext) => {
     method: req.method,
     headers: req.headers,
     rawBody: () => ctx.get(rawBodySlot),
+    /**
+     * The request body as a Node `Readable`, for uploads too large to keep in memory. It is read
+     * from the client only as fast as the stream is consumed, and decompressed on the way.
+     *
+     * More than `maxSize` bytes is a 413 and a client that stops sending a 408: thrown here when the
+     * headers already tell, else as the stream's error. The client gets that answer although it is
+     * still sending. A body can be streamed once, and not read with `rawBody()` afterwards.
+     *
+     * @example
+     * ```ts
+     * await pipeline(bodyStream({ maxSize: 50_000_000 }), createWriteStream(path))
+     * ```
+     */
+    bodyStream: (opts?: TBodyStreamOptions) => openBodyStream(ctx, opts),
     reqId: useEventId(ctx).getId,
     /** Client IP, through the app's `trustProxy` setting (the socket peer by default). */
     getIp,
@@ -426,6 +665,7 @@ export const useRequest = defineWook((ctx: EventContext) => {
  */
 export function seedRawBody(ctx: EventContext, raw: Buffer | string): void {
   ctx.setOwn(rawBodySlot, Promise.resolve(Buffer.isBuffer(raw) ? raw : Buffer.from(raw)))
+  ctx.setOwn(bodyStreamedKey, false)
   if (ctx.parent) {
     // A `useRequest()` the parent already built is bound to the parent's body —
     // give the child its own instance so `rawBody()` resolves the seeded one.

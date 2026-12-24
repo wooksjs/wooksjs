@@ -84,6 +84,7 @@ app.get('/test', async () => {
         method, // Request method (string)
         headers, // Request headers (object)
         rawBody, // Request body (() => Promise<Buffer>)
+        bodyStream, // Request body as a stream ((opts?) => Readable)
         reqId, // Per-event UUID (() => string)
         isCompressed, // Whether the body is gzip/deflate/br compressed (() => boolean)
     } = useRequest()
@@ -211,6 +212,30 @@ Short names: `'json'` (application/json), `'html'` (text/html), `'xml'` (applica
 
 The `accept` property returns the raw `Accept` header value.
 
+## Streaming the Body
+
+`bodyStream()` gives the request body as a Node `Readable` instead of a `Buffer`, for uploads too large to keep in memory:
+
+```ts
+import { createWriteStream } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
+import { useRequest } from '@wooksjs/event-http'
+
+app.post('/backup', async () => {
+    const { bodyStream } = useRequest()
+    await pipeline(bodyStream({ maxSize: 500 * 1024 * 1024 }), createWriteStream('/var/backups/upload.bin'))
+    return 'ok'
+})
+```
+
+-   The client is read only as fast as you consume the stream. `gzip`, `deflate` and `br` bodies are decompressed on the way.
+-   `maxSize` (default: the `maxInflated` limit) counts the bytes as sent and as decompressed; `maxCompressed` and `maxRatio` do not apply.
+-   `readTimeoutMs` (default: the limit of that name) is the time without bytes from the client. The time you take does not count. For the request as a whole, Node's own `server.requestTimeout` applies: see [long uploads](/webapp/body#limits).
+-   Refusals are the ones of `rawBody()` (`413`, `408`, `415`, `400`): thrown by the call when the headers already tell, otherwise the stream fails with the `HttpError`. The client gets the answer although it is still sending.
+-   A body is streamed once: a second `bodyStream()`, or `rawBody()` after it, throws. After `rawBody()`, `bodyStream()` streams the bytes in memory.
+
+For uploaded files and forms, use [`useBody().file()` and `parts()`](/webapp/body#file-uploads).
+
 ## Body Size Limits
 
 Request body reading is protected by configurable limits:
@@ -220,7 +245,7 @@ Request body reading is protected by configurable limits:
 | `maxCompressed` | 1 MB | Max compressed body size in bytes |
 | `maxInflated` | 10 MB | Max decompressed body size in bytes |
 | `maxRatio` | 100 | Max compression ratio (zip-bomb protection) |
-| `readTimeoutMs` | 10 000 ms | Body read timeout (`0` disables the timeout) |
+| `readTimeoutMs` | 10 000 ms | Body read timeout (`0` or `Infinity` disables the timeout) |
 
 The default values are exported as `DEFAULT_LIMITS` from `@wooksjs/event-http`.
 

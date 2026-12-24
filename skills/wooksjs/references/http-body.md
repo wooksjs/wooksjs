@@ -20,6 +20,7 @@ app.post('/api/data', async () => {
 - `is(type)` — Content-Type check. Accepts short names (`KnownContentType`: `json`, `html`, `xml`, `text`, `binary`, `form-data`, `urlencoded`) or any raw MIME string.
 - `parseBody<T>()` — async; reads + parses, dispatched by Content-Type.
 - `rawBody` — same function as `useRequest().rawBody()` (`Promise<Buffer>`).
+- `file(opts?)` / `parts(opts?)` — streamed uploads, see File uploads.
 
 ## `parseBody()` dispatch by Content-Type
 
@@ -35,11 +36,31 @@ app.post('/api/data', async () => {
 1. **The first `parseBody()` result is cached per context** — every subsequent call returns the same result regardless of the generic. `<T>` is a cast, not validation.
 2. **JSON: prototype-pollution keys rejected.** `__proto__` / `constructor` / `prototype` anywhere in the parsed tree → `HttpError 400` (same as JSON syntax errors).
 3. **Multipart limits are hardcoded:** 255 parts, 100-char field names, 100 KB per field — exceeding any → `HttpError 413`. Missing boundary, missing part name, a proto-pollution field name or a JSON part that does not parse → `HttpError 400`. Repeated names follow the urlencoded rule (#8): `name[]` → array (also for a single value), other repeats → `400`. Empty field → `''` (an empty JSON part is left out).
-4. **Multipart is text-only.** The body is decoded to a string and split by lines — binary uploads are not byte-preserved. Use `rawBody()` for binary payloads.
+4. **`parseBody()` of multipart is text-only.** The body is decoded to a string and split by lines — files are not byte-preserved. Files → `file()` / `parts()` (below).
 5. **Unknown Content-Type falls back to a raw string** — no error thrown.
 6. `is(type)` is substring matching against the Content-Type header — `is('json')` also matches `application/json; charset=utf-8`.
 7. Body reading goes through `useRequest().rawBody()` — size/timeout limits apply first (`413`/`415`/`408`); see [http-request.md](http-request.md).
 8. Urlencoded inherits `toJson()` rules: array keys need the `[]` suffix (kept in the key), repeated non-`[]` keys → `HttpError 400`, proto keys → `400`, null-prototype result.
+
+## File uploads
+
+```ts
+const upload = await useBody().file({ maxSize: 50e6 })          // raw body OR first file of a form ({ field: 'doc' } picks one)
+const bytes = await upload.saveTo(join(dir, randomUUID()))      // temp file + rename; nothing left on failure
+
+for await (const part of useBody().parts({ maxSize: 200e6, maxPartSize: 50e6, maxParts: 20 })) {
+  if (part.filename) await part.saveTo(join(dir, randomUUID()))
+  else if (part.name === 'title') title = await part.text()
+}
+```
+
+- `BodyPart`: `name`, `filename?` (`undefined` = text field, or a raw body; `''` = file input left empty), `contentType`, `stream` (Node `Readable`), `text(maxSize = 1e6)` (→ `413`), `saveTo(path) → bytes`. Consume once (a second read throws).
+- `parts()`: in the order sent, ONE at a time — read a part before the next; unread ones are skipped. Not multipart → `415`. Malformed / cut off → `400`. Limits → `413`, stall → `408`.
+- `file()`: no file in the form → `400`; other fields are not read (need them → `parts()`).
+- NEVER build a path from `filename` or trust `contentType`: both come from the client.
+- Node's `server.requestTimeout` (300 s) ends longer uploads: `app.getServer().requestTimeout = 0`.
+- After `file()` / `parts()` the body cannot be read with `parseBody()` / `rawBody()`.
+- In-process `fetch()`: works, but the body is already in memory.
 
 ## Seeding a child context's body — `seedBody(ctx, body, { raw?, contentType? })`
 

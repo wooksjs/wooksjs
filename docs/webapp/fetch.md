@@ -356,4 +356,4 @@ Cookies set during `fn` — directly via `useResponse().setCookie()`, or propaga
 
 ### Body is Read Eagerly
 
-The request body is fully read into memory before the handler runs. This is fine for typical API payloads (JSON, form data) but not suitable for streaming large file uploads via `fetch()`.
+The request body is fully read into memory before the handler runs. This is fine for typical API payloads (JSON, form data) but not suitable for large file uploads via `fetch()`: `bodyStream()`, `file()` and `parts()` work there too, but the bytes are already in memory.
