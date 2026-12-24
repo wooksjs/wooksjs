@@ -13,8 +13,8 @@ app.get('/legacy', (req, res) => {
 })`
 
 const ANSWERS = [
-    ['GET /hello/Robin', 'Hello Robin!'],
-    ['GET /legacy', 'handled by express'],
+    ['The new Wooks route', 'GET /hello/Robin', 'Hello Robin!'],
+    ['Your Express route', 'GET /legacy', 'handled by express'],
 ]
 </script>
 
@@ -22,16 +22,18 @@ const ANSWERS = [
     <section>
         <div class="inner split">
             <SectionHead
-                title="Fits the app you have."
-                line="Add Wooks routes to Express, Fastify or h3, one at a time."
+                title="Add it to your existing app."
+                line="Already on Express, Fastify or h3? Add Wooks routes next to the ones you have, one at a time."
                 more="/webapp/integrations/"
                 about="the adapters for Express, Fastify and h3"
             />
             <div class="pair">
                 <div class="sheet night"><MarkedCode :code="CODE" /></div>
                 <dl>
-                    <div v-for="[call, answer] in ANSWERS" :key="call">
-                        <dt>{{ call }}</dt>
+                    <div v-for="[route, call, answer] in ANSWERS" :key="call">
+                        <dt>
+                            {{ route }} <code>{{ call }}</code>
+                        </dt>
                         <dd>{{ answer }}</dd>
                     </div>
                 </dl>
@@ -60,6 +62,10 @@ dl div:last-child {
 }
 dt {
     color: var(--vp-c-text-2);
+    font-size: 15px;
+}
+code {
+    display: block;
     font-family: var(--vp-font-family-mono);
     font-size: 13.5px;
 }

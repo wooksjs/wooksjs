@@ -14,10 +14,10 @@ cli.cli('orders/:id', status)
 wf.step('orders/:id', { handler: () => console.log(status()) })`
 
 const ANSWERS = [
-    ['HTTP', 'GET /orders/A-7', '{"id":"A-7","status":"shipped"}'],
-    ['WebSocket', '{"event":"status","path":"/orders/A-7","id":1}', '{"id":1,"data":{"id":"A-7","status":"shipped"}}'],
-    ['CLI', '$ my-app orders A-7', '{ "id": "A-7", "status": "shipped" }'],
-    ['Workflow', "wf.flow('check', ['orders/A-7'])", "{ id: 'A-7', status: 'shipped' }"],
+    ['HTTP route', 'GET /orders/A-7', '{"id":"A-7","status":"shipped"}'],
+    ['WebSocket message', '{"event":"status","path":"/orders/A-7","id":1}', '{"id":1,"data":{"id":"A-7","status":"shipped"}}'],
+    ['CLI command', '$ my-app orders A-7', '{ "id": "A-7", "status": "shipped" }'],
+    ['Workflow step', "wf.flow('check', ['orders/A-7'])", "{ id: 'A-7', status: 'shipped' }"],
 ]
 </script>
 
@@ -25,8 +25,8 @@ const ANSWERS = [
     <section class="band">
         <div class="inner">
             <SectionHead
-                title="One function, every event."
-                line="HTTP, WebSocket (experimental), CLI, workflows, and events that you define yourself."
+                title="Not only for HTTP."
+                line="Write a function once and use it for an HTTP route, a WebSocket message (experimental), a CLI command or a workflow step."
                 more="/wooks/"
                 about="the kinds of events"
             />
@@ -36,7 +36,7 @@ const ANSWERS = [
                     <li v-for="[name, call, answer] in ANSWERS" :key="name">
                         <b>{{ name }}</b
                         ><code>{{ call }}</code
-                        ><code class="answer">{{ answer }}</code>
+                        ><code class="answer">→ {{ answer }}</code>
                     </li>
                 </ul>
             </div>

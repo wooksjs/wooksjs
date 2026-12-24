@@ -27,11 +27,11 @@ async function copy(): Promise<void> {
     <section id="ai-agent-skills">
         <div id="for-llms" class="inner split">
             <SectionHead
-                title="Your AI already speaks it."
-                line="One command adds the skill for all packages."
+                title="Teach your AI assistant Wooks."
+                line="One command gives Claude Code, Cursor, Windsurf or Codex the instructions for writing Wooks code."
             >
-                <a href="https://skills.sh">Agent skills</a>
-                <a href="/llms.txt" target="_self">llms.txt</a>
+                <a href="https://skills.sh">What are agent skills?</a>
+                <a href="/llms.txt" target="_self">The docs as llms.txt</a>
             </SectionHead>
             <div>
                 <div class="command night">

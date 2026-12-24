@@ -10,6 +10,12 @@ const RESULTS = [
     ['Express', 66498],
 ] as const
 
+const POINTS = [
+    'Any function reads the request itself, without req as a parameter',
+    'Nothing is parsed before you ask for it, and never twice',
+    'Your own functions work for WebSocket, CLI and workflows too',
+]
+
 const format = (value: number) => value.toLocaleString('en-US')
 </script>
 
@@ -17,12 +23,18 @@ const format = (value: number) => value.toLocaleString('en-US')
     <section>
         <div class="inner split">
             <SectionHead
-                title="Close behind Fastify."
-                line="Requests per second, for a weighted mix of 20 request kinds on a SaaS API."
-                more="/benchmarks/wooks-http"
-                about="the benchmark, and where others are faster"
-            />
+                title="Nearly as fast as Fastify."
+                line="For about 2% fewer requests per second in this test, you get more than a fast server:"
+            >
+                <template #points>
+                    <ul>
+                        <li v-for="point in POINTS" :key="point">{{ point }}</li>
+                    </ul>
+                </template>
+                <a href="/benchmarks/wooks-http">See the whole benchmark</a>
+            </SectionHead>
             <div>
+                <p class="chart">Requests per second, average over a mix of 20 typical API requests</p>
                 <dl>
                     <div v-for="[name, value] in RESULTS" :key="name" :class="{ wooks: name === 'Wooks' }">
                         <dt>{{ name }}</dt>
@@ -33,8 +45,9 @@ const format = (value: number) => value.toLocaleString('en-US')
                     </div>
                 </dl>
                 <p>
-                    December 2026 on an M4 MacBook Air: Wooks 0.8.11, Fastify 5.12.8, Hono 4.13.23, h3 2.0.8, Express 5.3.0.
-                    With simulated Redis calls, Fastify has 1.11 times the throughput of Wooks.
+                    Measured in December 2026 on an M4 MacBook Air: Wooks 0.8.11, Fastify 5.12.8, Hono 4.13.23, h3 2.0.8, Express 5.3.0.
+                    When the signed-in requests also make a simulated Redis call, Fastify handles 1.11 times as many
+                    requests as Wooks.
                 </p>
             </div>
         </div>
@@ -42,6 +55,37 @@ const format = (value: number) => value.toLocaleString('en-US')
 </template>
 
 <style scoped>
+ul {
+    display: grid;
+    gap: 8px;
+    margin: 14px 0 6px;
+    padding: 0;
+    list-style: none;
+}
+li {
+    position: relative;
+    margin: 0;
+    padding-left: 30px;
+    font-size: 17px;
+    line-height: 1.45;
+}
+li::before {
+    content: '';
+    position: absolute;
+    top: 0.32em;
+    left: 6px;
+    width: 8px;
+    height: 14px;
+    border: solid var(--accent);
+    border-width: 0 3px 3px 0;
+    rotate: 42deg;
+}
+.landing .chart {
+    margin: 0 0 16px;
+    color: var(--vp-c-text-1);
+    font-size: 16px;
+    font-weight: 650;
+}
 dl {
     display: grid;
     gap: 12px;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** What a section says: a few words, one line, and where the docs go on. */
+/** What a section says: the benefit, a sentence or two that explain it, and where the docs go on. */
 defineProps<{
     title: string
     line?: string
@@ -15,6 +15,7 @@ defineProps<{
         <div>
             <h2>{{ title }}</h2>
             <p v-if="line" class="line">{{ line }}</p>
+            <slot name="points" />
         </div>
         <p v-if="more || $slots.default" class="links">
             <slot
@@ -35,6 +36,7 @@ defineProps<{
     gap: 14px 40px;
 }
 .line {
+    max-width: 40em;
     margin: 10px 0 0;
     color: var(--vp-c-text-2);
     font-size: 18px;

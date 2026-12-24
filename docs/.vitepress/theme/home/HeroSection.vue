@@ -10,8 +10,8 @@ import StartLinks from './StartLinks.vue'
                 <p class="name">Wooks</p>
                 <h1>Composables for Node.js.</h1>
                 <p class="line">
-                    <span>Typed functions that read the current event,</span>
-                    <span>{{ ' ' }}from anywhere in your code.</span>
+                    Small functions that read the request wherever you need it: useBody(), useCookies(),
+                    useAuthorization(). No more passing req and res from function to function.
                 </p>
                 <StartLinks also="GitHub" href="https://github.com/wooksjs/wooksjs" />
             </div>

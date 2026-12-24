@@ -8,12 +8,12 @@ const GROUPS: Array<[title: string, all: string, links: Link[], note?: string]> 
         'HTTP',
         '/webapp/',
         [
-            ['Regex and wildcard routes', '/webapp/routing'],
+            ['Routes with patterns and wildcards', '/webapp/routing'],
             ['Status, headers, cookies', '/webapp/composables/response'],
-            ['Compression', '/webapp/compression'],
+            ['Compressed responses', '/webapp/compression'],
             ['Static files', '/webapp/static'],
-            ['Proxy', '/webapp/proxy'],
-            ['Call your API in-process', '/webapp/fetch'],
+            ['Proxy to another server', '/webapp/proxy'],
+            ['Call your routes from server code', '/webapp/fetch'],
         ],
     ],
     [
@@ -31,8 +31,8 @@ const GROUPS: Array<[title: string, all: string, links: Link[], note?: string]> 
         '/cliapp/',
         [
             ['Commands with arguments', '/cliapp/routing'],
-            ['Options', '/cliapp/options'],
-            ['Help for each command', '/cliapp/cli-help'],
+            ['Options and flags', '/cliapp/options'],
+            ['--help for each command', '/cliapp/cli-help'],
         ],
     ],
     [
@@ -41,18 +41,18 @@ const GROUPS: Array<[title: string, all: string, links: Link[], note?: string]> 
         [
             ['Pause for input, resume later', '/wf/input-and-resume'],
             ['Conditions and loops', '/wf/flows#loops'],
-            ['Resume by form or email', '/wf/outlets'],
-            ['Start one from a request', '/wf/http-integration'],
+            ['Continue by web form or email', '/wf/outlets'],
+            ['Start a workflow from a request', '/wf/http-integration'],
         ],
     ],
     [
-        'Core',
+        'For all of them',
         '/wooks/',
         [
-            ['Types without casts', '/wooks/type-safety'],
-            ['Events of your own', '/wooks/advanced/custom-context'],
-            ['An adapter of your own', '/wooks/advanced/wooks-adapter'],
-            ['Locale of the request', '/webapp/locale'],
+            ['TypeScript types built in', '/wooks/type-safety'],
+            ['Define your own kind of event', '/wooks/advanced/custom-context'],
+            ['Write your own adapter', '/wooks/advanced/wooks-adapter'],
+            ['The user’s language', '/webapp/locale'],
         ],
     ],
 ]
@@ -90,13 +90,16 @@ const GROUPS: Array<[title: string, all: string, links: Link[], note?: string]> 
     gap: 32px 28px;
 }
 h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
     padding-bottom: 10px;
     border-bottom: 3px solid var(--vp-c-brand-1);
     font-size: 20px;
     font-weight: 760;
 }
 small {
-    margin-left: 8px;
     color: var(--accent);
     font-size: 12.5px;
     line-height: 1;

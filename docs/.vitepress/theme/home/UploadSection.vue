@@ -15,8 +15,8 @@ app.post('/documents', async () => {
     <section class="band">
         <div class="inner split">
             <SectionHead
-                title="Files stream to disk."
-                line="Saved as they arrive, never held whole in memory."
+                title="Large uploads, little memory."
+                line="A file is written to disk while it arrives, never held whole in memory. One that is too large is refused, and nothing is left behind."
                 more="/webapp/body#file-uploads"
                 about="file uploads"
             />
@@ -33,7 +33,7 @@ app.post('/documents', async () => {
                     <li class="refused">
                         <p><b>video.mp4</b> 60 MB</p>
                         <p class="status"><i>413</i> Payload Too Large</p>
-                        <span>No file is left behind.</span>
+                        <span>Over the limit of 50 MB. No file is left behind.</span>
                     </li>
                 </ul>
             </div>

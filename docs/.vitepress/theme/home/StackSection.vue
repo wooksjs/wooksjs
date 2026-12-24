@@ -48,14 +48,14 @@ const REQUEST = [
     <section class="band">
         <div class="inner">
             <SectionHead
-                title="Any depth. No req."
-                line="The innermost function asks. Only that part of the request is read."
+                title="Stop passing req around."
+                line="Any function, however deep in your code, can ask for the cookie, the user or the body. Wooks reads only what is asked for."
                 more="/wooks/what"
                 about="how Wooks works"
             />
             <div class="stage show">
                 <fieldset>
-                    <legend>What does priceOrder() ask for?</legend>
+                    <legend>Choose what priceOrder() needs:</legend>
                     <label v-for="choice in CHOICES" :key="choice.id">
                         <input
                             class="visually-hidden"
@@ -68,6 +68,7 @@ const REQUEST = [
                     </label>
                 </fieldset>
                 <div class="calls night">
+                    <p class="caption">Three functions, each calls the next. None of them passes req on.</p>
                     <p>app.post('/orders', () => placeOrder())</p>
                     <div>
                         <p>const placeOrder = () => priceOrder()</p>
@@ -83,6 +84,7 @@ const REQUEST = [
                     </div>
                 </div>
                 <div class="request">
+                    <p class="caption">The request, and what Wooks reads of it</p>
                     <p class="title">POST /orders</p>
                     <ul>
                         <li v-for="[id, name, value] in REQUEST" :key="id" :class="`part-${id}`">
@@ -92,7 +94,7 @@ const REQUEST = [
                         </li>
                     </ul>
                     <p v-for="choice in CHOICES" :key="choice.id" :class="['of', 'answer', choice.id]">
-                        <b>201</b><code>{{ choice.answer }}</code>
+                        <span>Answer</span><b>201</b><code>{{ choice.answer }}</code>
                     </p>
                 </div>
             </div>
@@ -170,6 +172,13 @@ label:has(:focus-visible) {
     line-height: 1.5;
     overflow-wrap: anywhere;
 }
+.landing .caption {
+    margin: 0 0 10px;
+    color: var(--vp-c-text-2);
+    font-family: var(--vp-font-family-base);
+    font-size: 15.5px;
+    font-weight: 400;
+}
 .landing .calls pre {
     min-height: 62px;
     padding: 12px 0 0;
@@ -231,6 +240,9 @@ li span {
     margin: auto 0 0;
     padding-top: 14px;
     border-top: 1px solid var(--line);
+}
+.answer span {
+    font-weight: 650;
 }
 .answer b {
     padding: 1px 10px;

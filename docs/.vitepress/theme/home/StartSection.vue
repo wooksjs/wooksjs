@@ -6,7 +6,7 @@ import StartLinks from './StartLinks.vue'
     <section class="band end">
         <div class="inner">
             <div>
-                <h2>Start with one function.</h2>
+                <h2>Start with your first route.</h2>
                 <code>npm install @wooksjs/event-http</code>
             </div>
             <StartLinks also="GitHub" href="https://github.com/wooksjs/wooksjs" />

@@ -17,20 +17,21 @@ const CALLS = ['checkAccess()', 'priceOrder()', 'writeLog()']
     <section>
         <div class="inner split">
             <SectionHead
-                title="Write your own."
-                line="It runs once per event, however often you call it."
+                title="Write your own composables."
+                line="Wrap your own logic, such as finding the user, in defineWook(). It runs once per request, and every later call gets the same result."
                 more="/webapp/more-hooks"
                 about="composables of your own"
             />
             <div class="flow">
                 <div class="sheet night"><MarkedCode :code="CODE" /></div>
+                <p class="caption">Three functions need the user while one request is handled:</p>
                 <div class="calls">
                     <p v-for="call in CALLS" :key="call">
                         <code>{{ call }}</code
-                        ><b>useUser()</b>
+                        ><span>calls <b>useUser()</b></span>
                     </p>
                 </div>
-                <p class="log"><code>looking up the user</code><b>once</b></p>
+                <p class="log"><span>Console:</span><code>looking up the user</code><b>printed once</b></p>
             </div>
         </div>
     </section>
@@ -52,6 +53,10 @@ code {
     font-family: var(--vp-font-family-mono);
     font-size: 14px;
 }
+.caption {
+    color: var(--vp-c-text-2);
+    font-size: 15.5px;
+}
 .calls p {
     display: flex;
     flex-wrap: wrap;
@@ -60,6 +65,9 @@ code {
     padding: 12px 16px;
     border-radius: 12px;
     background: var(--vp-c-brand-soft);
+}
+.calls span {
+    font-size: 14.5px;
 }
 .calls b {
     color: var(--vp-c-brand-1);
@@ -77,6 +85,7 @@ code {
     border-radius: 12px;
 }
 .log b {
+    margin-left: auto;
     color: var(--accent);
     font-family: var(--font-display);
     font-size: 19px;
