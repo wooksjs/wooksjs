@@ -388,7 +388,7 @@ const strategy = new HandleStateStrategy({
 
 For production, implement the `WfStateStore` interface backed by Redis, a database, etc.
 
-**`EncapsulatedStateStrategy`** — stateless, AES-256-GCM encrypted token. No server storage needed. The entire workflow state is encrypted into the token itself. **Use only for idempotent, non-sensitive flows** (multi-step forms, pure data collection).
+**`EncapsulatedStateStrategy`** — stateless, AES-256-GCM encrypted token. No server storage needed. The entire workflow state is encrypted into the token itself, padded so that the length of the token shows the size of the state only in steps of 256 bytes. **Use only for idempotent, non-sensitive flows** (multi-step forms, pure data collection).
 
 ```ts
 import { EncapsulatedStateStrategy } from '@wooksjs/event-wf'

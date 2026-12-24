@@ -200,7 +200,7 @@ if (row.expiresAt && row.expiresAt < Date.now()) throw new HttpError(410, 'Link 
 
 ### EncapsulatedStateStrategy
 
-Encrypts state into the token itself (no server-side storage). **Stateless — `consume()` is a no-op alias for `retrieve()`, so a copy of the token remains valid for the full TTL.** The `{ handle }` hint from the engine is silently ignored: the ciphertext is a function of the (advanced) state, so the returned token differs from the consumed token on every resume that mutates state. Use only for idempotent, non-sensitive flows.
+Encrypts state into the token itself (no server-side storage), padded: the token length shows the state size only in steps of 256 bytes. **Stateless — `consume()` is a no-op alias for `retrieve()`, so a copy of the token remains valid for the full TTL.** The `{ handle }` hint from the engine is silently ignored: the ciphertext is a function of the (advanced) state, so the returned token differs from the consumed token on every resume that mutates state. Use only for idempotent, non-sensitive flows.
 
 ```ts
 import { EncapsulatedStateStrategy } from '@wooksjs/event-wf'
