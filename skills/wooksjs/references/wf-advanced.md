@@ -149,8 +149,6 @@ try {
 }
 ```
 
-The `onError` option is only consumed by the protected `onError()` hook for subclasses; `WooksWf` itself never invokes it.
-
 ### StepRetriableError
 
 Signals a recoverable failure. The engine catches it and returns a **failed output** (it does NOT propagate as an exception): `output.finished === false` with `output.error` set to the original error. Recover via the output, not `try/catch`:

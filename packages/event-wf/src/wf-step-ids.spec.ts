@@ -45,6 +45,19 @@ describe('event-wf duplicate step ids', () => {
     expect(() => app.step('strict', { handler: 'ctx.result = 2' })).toThrow(/already registered/u)
   })
 
+  it('a plain id next to a pattern that also matches it is a step of its own', async () => {
+    const app = createWfApp<{ ran?: string }>({ strictStepIds: true })
+    app.step('notify/:channel', { handler: "ctx.ran = 'pattern'" })
+    app.step('notify/email', { handler: "ctx.ran = 'plain'" })
+    app.flow('plain', ['notify/email'])
+    app.flow('pattern', ['notify/sms'])
+    expect((await app.start('plain', {})).state.context.ran).toBe('plain')
+    expect((await app.start('pattern', {})).state.context.ran).toBe('pattern')
+
+    expect(() => app.step('/notify/email', { handler: '1' })).toThrow(/already registered/u)
+    expect(() => app.step('notify/:channel', { handler: '1' })).toThrow(/already registered/u)
+  })
+
   it('warns once, with the step warning, when two apps on the shared router reuse a step id', () => {
     const logger = makeLogger()
     const app1 = createWfApp<{ x?: number }>({ logger })

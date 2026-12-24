@@ -182,7 +182,9 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
     // (resolveStep uses handlers[0]). Surface that here: throw under strict mode,
     // warn otherwise. After clearGlobalWooks() the router is empty, so HMR /
     // dev-restart re-registration that resets the router stays quiet.
-    if (this.wooks.matchRoute('WF_STEP', flowPath(id))) {
+    // A plain id that only matches a pattern is a route of its own, and the router prefers it.
+    const match = this.wooks.matchRoute('WF_STEP', flowPath(id))
+    if (match && (match.route.isStatic || /[:*]/u.test(id))) {
       if (this.opts?.strictStepIds) {
         throw new Error(
           `WF step "${id}" already registered. Step ids must be unique (strictStepIds enabled).`,
@@ -376,7 +378,8 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
     resumeOf?: { indexes: number[]; flowParams?: TWfFlowParams },
   ) {
     const { input, spy, cleanup } = opts ?? {}
-    const indexes = resumeOf?.indexes
+    // The array the engine moves through the schema; a start begins with an empty one.
+    const indexes = resumeOf?.indexes ?? []
     // A resume always dispatches by registered id, even with empty indexes;
     // the engine resumes only when there is a position.
     const factory = resumeOf ? resumeWfContext : createWfContext
@@ -384,8 +387,8 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
     const seeds = { inputContext, schemaId, stepId: null, indexes, input }
 
     return factory(ctxOptions, seeds, async () => {
-      const result = await this.runFlow<I>(schemaId, inputContext, opts, resumeOf).finally(() =>
-        this.endRun(cleanup),
+      const result = await this.runFlow<I>(schemaId, inputContext, indexes, opts, resumeOf).finally(
+        () => this.endRun(cleanup),
       )
       if (result.inputRequired && typeof result.inputRequired === 'object') {
         // Augment inputRequired with this run's own post-swap strategy name and renewal request,
@@ -408,7 +411,7 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
         }
       }
       if (result.resume || result.retry) {
-        const again = (_input?: I) =>
+        const again = (_input?: unknown) =>
           this.resume(result.state, { input: _input, spy, cleanup } as TWfRunOptions<
             I,
             T,
@@ -429,12 +432,12 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
   private async runFlow<I>(
     schemaId: string,
     inputContext: T,
+    indexes: number[],
     opts: TWfRunOptions<I, T, IR> | undefined,
     resumeOf: { indexes: number[]; flowParams?: TWfFlowParams } | undefined,
-  ): Promise<TFlowOutput<T, I, IR>> {
+  ): Promise<TFlowOutput<T, unknown, IR>> {
     const { input, spy } = opts ?? {}
     const parentCtx = opts?.eventContext
-    const indexes = resumeOf?.indexes
     const wfCtx = current()
     if (opts?.strategy?.name !== undefined) {
       // On this run's own context: a run started inside a step never renames the enclosing one.
@@ -490,9 +493,14 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
     if (init) {
       await init()
     }
-    const result = indexes?.length
+    const result = indexes.length
       ? await this.wf.resume<I>({ schemaId: id, context: inputContext, indexes }, input as I, _spy)
-      : await this.wf.start<I>(id, inputContext, input, _spy)
+      : await this.wf.startAt<I>(indexes, {
+          schemaId: id,
+          context: inputContext,
+          input,
+          spy: _spy,
+        })
     if (result.state && Object.keys(flowParams).length > 0) {
       // Persist the flow's route params with the state so a resume (which
       // dispatches by registered id, e.g. 'user/:id') restores them.

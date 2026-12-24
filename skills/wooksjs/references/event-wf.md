@@ -71,7 +71,6 @@ const app2 = createWfApp({}, wooks)
 - `logger` — `TConsoleBase` for adapter logging (duplicate-step warnings, etc.).
 - `router` — options for the underlying router ([router.md](router.md#configuration)).
 - `strictStepIds` — throw on duplicate `WF_STEP` id instead of warn (default `false`).
-- `onError` — consumed only by the protected `onError()` hook for subclasses; `WooksWf` itself never invokes it. Step errors propagate from `start()`/`resume()` — see [wf-advanced.md](wf-advanced.md#error-handling).
 
 Duplicate step ids are not fatal by default — the **first** registration wins, later ones are ignored with a `logger.warn`. Set `strictStepIds: true` to throw instead (see [Rules & Gotchas](#rules--gotchas)).
 
@@ -441,7 +440,7 @@ app.step('my-step', {
     schemaId           // flow ID being executed (registered id, e.g. 'user/:id')
     flowParams<{ id: string }>() // flow route params ('user/:id' started as 'user/42' → { id: '42' }) — see Parametric flow IDs
     stepId()           // normalized '/<id>' of the current step ('/add/5'), null before the first step
-    indexes()          // position in schema (for resume tracking)
+    indexes()          // live position in the schema, e.g. [2] or [1, 0] inside a sub-flow
     resume             // boolean: true if this is a resumed execution
   },
 })
@@ -553,7 +552,7 @@ const saved = JSON.parse(await db.load('workflow:123'))
 const result = await app.resume(saved, { input: userInput })
 ```
 
-Do not modify the `state` object -- `indexes` tracks the workflow's exact position.
+Do not modify the `state` object -- `indexes` tracks the workflow's exact position. A run moves the state object it gets, so store the text and use each state once: resuming a finished state runs the flow again from its first step. The position is a place, not a step name: after a change of the flow, stored runs go on at the wrong step, so register the changed flow under a new id.
 
 ---
 
@@ -609,7 +608,7 @@ output = await app.resume(output.state, { input: 'pro' })
 | 3   | Composables must be called inside a step handler (or flow `init`, which runs in context). |
 | 4   | String handlers see only `ctx`, `input`, and `StepRetriableError` by name (no `require`/`import`/`process`/`console`), but this is no security sandbox: never from user input. Use function handlers for anything non-trivial. |
 | 5   | Step IDs are router paths: `'process/items'` is two segments. Use `'process-items'` for flat IDs. |
-| 6   | Step IDs must be unique: re-registering an id is **first-win** (later handler ignored) + a `logger.warn`. Set `strictStepIds: true` to throw instead. |
+| 6   | Step IDs must be unique: re-registering an id is **first-win** (later handler ignored) + a `logger.warn`. Set `strictStepIds: true` to throw instead. A plain id next to a pattern that also matches it (`notify/email`, `notify/:channel`) is a step of its own and is preferred. |
 | 7   | Flow ids throw on duplicate within the same app instance; across apps sharing a router they are first-win like step ids. |
 | 8   | Register steps before the flows that reference them — `flow()` validates step ids against the router at registration and throws `Step "/<id>" not found.` otherwise. |
 | 9   | The router is a process-global singleton unless you pass an explicit `Wooks`/adapter to `createWfApp`, so step ids collide **across apps too**. In tests, `beforeEach(() => clearGlobalWooks())` (from `wooks`) to reset it — see [wf-advanced.md](wf-advanced.md#testing). |
