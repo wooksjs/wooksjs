@@ -1,3 +1,9 @@
+## [0.8.21](https://github.com/wooksjs/wooksjs/compare/v0.8.20...v0.8.21) (2026-12-24)
+
+
+### Bug Fixes
+
+* streams of strings in fetch(), close() of a standalone WebSocket server, quiet refusals ([8b04833](https://github.com/wooksjs/wooksjs/commit/8b04833e4ee46b10332b94ee632697ae2bae9e02))
 ## [0.8.20](https://github.com/wooksjs/wooksjs/compare/v0.8.19...v0.8.20) (2026-12-24)
 
 
