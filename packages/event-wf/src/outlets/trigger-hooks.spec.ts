@@ -108,6 +108,51 @@ describe('around', () => {
     expect(failing.error?.message).toBe('step failed')
   })
 
+  it('in a transaction a failed request undoes the consumed token and the counted attempt; a pause keeps the count', async () => {
+    const app = createWfApp<{ attempts?: number }>({ logger: quietLogger })
+    app.step('code', {
+      handler: () => {
+        const { ctx, input } = useWfState()
+        const answer = input<{ wrong: 'throw' | 'pause' }>()
+        if (!answer) {
+          return outletHttp({ attempts: 0 })
+        }
+        const context = ctx<{ attempts?: number }>()
+        context.attempts = (context.attempts ?? 0) + 1
+        if (answer.wrong === 'throw') {
+          throw new HttpError(400, 'Wrong code')
+        }
+        return outletHttp({ attempts: context.attempts })
+      },
+    })
+    app.flow('code', ['code'])
+    const store = new WfStateStoreMemory()
+    const rows = (store as unknown as { store: Map<string, unknown> }).store
+    const cfg: WfOutletTriggerConfig = {
+      ...baseConfig(store),
+      around: async (run) => {
+        const before = structuredClone(rows)
+        try {
+          return await run()
+        } catch (error) {
+          rows.clear()
+          for (const [key, row] of before) {
+            rows.set(key, row)
+          }
+          throw error
+        }
+      },
+    }
+    const { body: started } = await call(app as WooksWf, cfg, { wfid: 'code' })
+    const attempt = (wrong: 'throw' | 'pause') =>
+      call(app as WooksWf, cfg, { wfs: started.wfs, input: { wrong } })
+    for (let i = 0; i < 3; i++) {
+      expect((await attempt('throw')).status).toBe(400) // never 410: the token is back each time
+    }
+    expect((await attempt('pause')).body.attempts).toBe(1) // the three throws were not counted
+    expect((await attempt('pause')).body.attempts).toBe(2)
+  })
+
   it('refusals happen inside around too (one transaction for the whole request)', async () => {
     const around = vi.fn((run: () => Promise<unknown>) => run())
     const { error } = await call(

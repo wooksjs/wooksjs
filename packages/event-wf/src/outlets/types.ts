@@ -139,9 +139,10 @@ export interface WfOutletTriggerConfig {
    * `around: (run) => db.transaction(run)`. Return (or throw) what `run()` returns/throws. It may
    * call `run()` again after a failure — a retrying transaction is supported: each run starts
    * over from the request (nothing from a previous run carries over). Reading the request body
-   * happens before it. A rolled-back
-   * transaction also rolls back a `restoreOnError` restore and its counter, so `maxRestores`
-   * does not bound retries of a request that keeps failing. Keep the state store INSIDE the
+   * happens before it. A failed
+   * request rolls everything back: the consumed token is usable again, and an attempt counter the
+   * step wrote, or the `restoreOnError` counter (`maxRestores`), is undone — an attempt that must
+   * count pauses again instead of failing the request. Keep the state store INSIDE the
    * transaction: if the commit fails after `run()` succeeded and the store is outside it, the
    * token is already consumed and the new state persisted while the steps' writes roll back —
    * the flow is stranded.
