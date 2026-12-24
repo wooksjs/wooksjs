@@ -1,6 +1,6 @@
 {
   "name": "@wooksjs/http-proxy",
-  "version": "0.8.18",
+  "version": "0.8.19",
   "description": "Proxy Wooks composable",
   "keywords": [
     "api",
