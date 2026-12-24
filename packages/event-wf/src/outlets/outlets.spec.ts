@@ -1,6 +1,12 @@
 import { EventContext, run } from '@wooksjs/event-core'
 import { HttpError, prepareTestHttpContext, useResponse } from '@wooksjs/event-http'
-import { HandleStateStrategy, WfStateStoreMemory, outlet, outletEmail, outletHttp } from '@prostojs/wf/outlets'
+import {
+  HandleStateStrategy,
+  WfStateStoreMemory,
+  outlet,
+  outletEmail,
+  outletHttp,
+} from '@prostojs/wf/outlets'
 import type { WfOutlet, WfStateStrategy } from '@prostojs/wf/outlets'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearGlobalWooks } from 'wooks'
@@ -9,6 +15,7 @@ import { createWfApp } from '../wf-adapter'
 import { useWfState } from '../composables'
 
 import { createEmailOutlet, createHttpOutlet } from './create-outlet'
+import { StepRetriableError } from '@prostojs/wf'
 import { createOutletHandler } from './create-handler'
 import { outletsRegistryKey } from './outlet-context'
 import { handleWfOutletRequest } from './trigger'
@@ -45,7 +52,9 @@ function createTestWfApp() {
   app.step('ask-input', {
     handler: () => {
       const { input } = useWfState()
-      if (input()) { return }
+      if (input()) {
+        return
+      }
       return outletHttp({ fields: ['email', 'password'] })
     },
   })
@@ -53,7 +62,9 @@ function createTestWfApp() {
   app.step('send-email', {
     handler: () => {
       const { input } = useWfState()
-      if (input()) { return }
+      if (input()) {
+        return
+      }
       return outletEmail('user@test.com', 'verify')
     },
   })
@@ -84,7 +95,9 @@ function createTestWfApp() {
     handler: () => {
       const { input } = useWfState()
       const i = input<{ password?: string }>()
-      if (i?.password === 'good') { return }
+      if (i?.password === 'good') {
+        return
+      }
       return outletHttp({ fields: ['password'] }, { error: 'bad password' })
     },
   })
@@ -92,7 +105,9 @@ function createTestWfApp() {
   app.step('throws-on-input', {
     handler: () => {
       const { input } = useWfState()
-      if (input()) { throw new Error('step exploded') }
+      if (input()) {
+        throw new Error('step exploded')
+      }
       return outletHttp({ fields: ['anything'] })
     },
   })
@@ -100,7 +115,9 @@ function createTestWfApp() {
   app.step('first-pause', {
     handler: () => {
       const { input } = useWfState()
-      if (input()) { return }
+      if (input()) {
+        return
+      }
       return outletHttp({ fields: ['step-one'] })
     },
   })
@@ -108,7 +125,9 @@ function createTestWfApp() {
   app.step('second-pause', {
     handler: () => {
       const { input } = useWfState()
-      if (input()) { return }
+      if (input()) {
+        return
+      }
       return outletHttp({ fields: ['step-two'] })
     },
   })
@@ -126,7 +145,9 @@ function createTestWfApp() {
   app.step('already-expired-pause', {
     handler: () => {
       const { input } = useWfState()
-      if (input()) { return }
+      if (input()) {
+        return
+      }
       return { ...outletHttp({ fields: ['email'] }), expires: Date.now() - 1000 }
     },
   })
@@ -209,7 +230,6 @@ describe('useWfOutlet', () => {
       expect(useWfOutlet().getOutlet('unknown')).toBeNull()
     })
   })
-
 })
 
 describe('createHttpOutlet', () => {
@@ -310,7 +330,7 @@ describe('handleWfOutletRequest', () => {
 
     const runCtx = postWf({ wfid: 'simple' })
 
-    const result = await runCtx(() => handleWfOutletRequest(config, deps)) as any
+    const result = (await runCtx(() => handleWfOutletRequest(config, deps))) as any
     expect(result.context.result).toBe(42)
   })
 
@@ -556,13 +576,23 @@ describe('handleWfOutletRequest', () => {
     app.step(stepId, {
       handler: () => {
         const { input } = useWfState()
-        if (input()) { return }
+        if (input()) {
+          return
+        }
         return outlet(outletDef.name, args)
       },
     })
     app.flow(flowId, [stepId])
     return { flowId, deps: makeDeps(app) }
   }
+
+  const makeConfigOf = (write: 'body' | 'cookie'): WfOutletTriggerConfig => ({
+    state: createTestStrategy(),
+    outlets: [],
+    token: { write },
+    initialContext: () => ({ log: [] }),
+    onFinished: ({ context }) => context,
+  })
 
   const customOutOfBand: WfOutlet = {
     name: 'sms',
@@ -585,6 +615,69 @@ describe('handleWfOutletRequest', () => {
     expect(result).toEqual({ dispatched: 'sms' })
     expect(result.wfs).toBeUndefined()
   })
+
+  it('sets the status, headers and cookies an outlet answers with', async () => {
+    const teapot: WfOutlet = {
+      name: 'teapot',
+      tokenDelivery: 'caller',
+      async deliver() {
+        return {
+          response: { short: 'stout' },
+          status: 418,
+          headers: { 'x-spout': 'here' },
+          cookies: { tea: { value: 'green', options: { httpOnly: true } } },
+        }
+      },
+    }
+    const { deps, flowId } = buildCustomOutletRig(teapot, {})
+    const config = { state: createTestStrategy(), outlets: [teapot] }
+    await postWf({ wfid: flowId })(async () => {
+      expect(await handleWfOutletRequest(config, deps)).toMatchObject({ short: 'stout' })
+      const response = useResponse()
+      expect(response.status).toBe(418)
+      expect(response.getHeader('x-spout')).toBe('here')
+      expect(response.getCookie('tea')).toMatchObject({ value: 'green' })
+    })
+  })
+
+  it.each(['body', 'cookie'] as const)(
+    'a retriable error keeps the run: its token (in the %s) tries the failed step again',
+    async (write) => {
+      const app = createWfApp<{ log: string[] }>()
+      let down = true
+      app.step('first', { handler: 'ctx.log.push("first")' })
+      app.step('charge', {
+        handler: () => {
+          if (down) {
+            throw new StepRetriableError(new Error('bank is down'), ['later'])
+          }
+          useWfState().ctx<{ log: string[] }>().log.push('charge')
+        },
+      })
+      app.flow('pay', ['first', 'charge'])
+      const deps = makeDeps(app)
+      const config = makeConfigOf(write)
+      let token: unknown
+      const request = async (body: Record<string, unknown>, cookie?: string) => {
+        const run = postWf(body, cookie ? { cookie: `wfs=${cookie}` } : undefined)
+        return run(async () => {
+          const answer = (await handleWfOutletRequest(config, deps)) as Record<string, unknown>
+          token = write === 'body' ? answer.wfs : useResponse().getCookie('wfs')?.value
+          return answer
+        })
+      }
+      const again = () =>
+        write === 'body' ? request({ wfs: token }) : request({}, token as string)
+
+      const failed = { error: 'bank is down', errorList: ['later'] }
+      expect(await request({ wfid: 'pay' })).toMatchObject(failed)
+      const first = token
+      expect(await again()).toMatchObject(failed)
+      expect(token).toBe(first)
+      down = false
+      expect(await again()).toEqual({ log: ['first', 'charge'] })
+    },
+  )
 
   it('custom out-of-band outlet with cookie-write: token not set in cookie', async () => {
     const { deps, flowId } = buildCustomOutletRig(customOutOfBand, { target: '+1555' })
@@ -757,9 +850,7 @@ describe('handleWfOutletRequest', () => {
     expect(typeof t1).toBe('string')
 
     const run2 = postWf({ wfs: t1, input: { anything: true } })
-    await expect(
-      run2(() => handleWfOutletRequest(config, deps)),
-    ).rejects.toThrow('step exploded')
+    await expect(run2(() => handleWfOutletRequest(config, deps))).rejects.toThrow('step exploded')
 
     const run3 = postWf({ wfs: t1 })
     const r3 = (await run3(() => sent(() => handleWfOutletRequest(config, deps)))) as any
@@ -889,7 +980,14 @@ describe('strategy swap', () => {
         return inner.consume(token)
       },
     }
-    return { strategy, store, consumeCalls, get persistCalls() { return persistCalls } } as any
+    return {
+      strategy,
+      store,
+      consumeCalls,
+      get persistCalls() {
+        return persistCalls
+      },
+    } as any
   }
 
   it('swap mid-workflow persists with the new strategy', async () => {
@@ -900,11 +998,17 @@ describe('strategy swap', () => {
     const b = spyStrategy()
 
     const app = createWfApp()
-    app.step('switch', { handler: () => { swapStrategy('B') } })
+    app.step('switch', {
+      handler: () => {
+        swapStrategy('B')
+      },
+    })
     app.step('pause', {
       handler: () => {
         const { input } = useWfState()
-        if (input()) { return }
+        if (input()) {
+          return
+        }
         return outletHttp({ fields: ['x'] })
       },
     })
@@ -935,11 +1039,17 @@ describe('strategy swap', () => {
     const b = spyStrategy()
 
     const app = createWfApp()
-    app.step('switch', { handler: () => { swapStrategy('B') } })
+    app.step('switch', {
+      handler: () => {
+        swapStrategy('B')
+      },
+    })
     app.step('pause', {
       handler: () => {
         const { input } = useWfState()
-        if (input()) { return }
+        if (input()) {
+          return
+        }
         return outletHttp({ fields: ['x'] })
       },
     })
@@ -974,12 +1084,22 @@ describe('strategy swap', () => {
     const c = spyStrategy()
 
     const app = createWfApp()
-    app.step('to-b', { handler: () => { swapStrategy('B') } })
-    app.step('to-c', { handler: () => { swapStrategy('C') } })
+    app.step('to-b', {
+      handler: () => {
+        swapStrategy('B')
+      },
+    })
+    app.step('to-c', {
+      handler: () => {
+        swapStrategy('C')
+      },
+    })
     app.step('pause', {
       handler: () => {
         const { input } = useWfState()
-        if (input()) { return }
+        if (input()) {
+          return
+        }
         return outletHttp({ fields: ['x'] })
       },
     })
@@ -1023,9 +1143,7 @@ describe('strategy swap', () => {
     }
 
     await expect(
-      postWf({ wfid: 'bad-swap-flow' })(() =>
-        handleWfOutletRequest(config, makeDeps(app)),
-      ),
+      postWf({ wfid: 'bad-swap-flow' })(() => handleWfOutletRequest(config, makeDeps(app))),
     ).rejects.toThrow(/unknown strategy 'nonexistent'/)
   })
 
@@ -1049,9 +1167,7 @@ describe('strategy swap', () => {
     }
 
     await expect(
-      postWf({ wfid: 'bad-format-flow' })(() =>
-        handleWfOutletRequest(config, makeDeps(app)),
-      ),
+      postWf({ wfid: 'bad-format-flow' })(() => handleWfOutletRequest(config, makeDeps(app))),
     ).rejects.toThrow(/invalid name 'bad\.name'/)
   })
 
@@ -1106,14 +1222,18 @@ describe('strategy swap', () => {
     app.step('first-pause', {
       handler: () => {
         const { input } = useWfState()
-        if (input()) { return }
+        if (input()) {
+          return
+        }
         return outletHttp({ fields: ['one'] })
       },
     })
     app.step('switch-then-pause', {
       handler: () => {
         const { input } = useWfState()
-        if (input()) { return }
+        if (input()) {
+          return
+        }
         swapStrategy('B')
         return outletHttp({ fields: ['two'] })
       },
@@ -1134,9 +1254,7 @@ describe('strategy swap', () => {
     const t1Raw = t1.slice(2)
 
     // Refresh on first pause — same A.<raw>, raw handle reused.
-    const r2 = (await postWf({ wfs: t1 })(() =>
-      handleWfOutletRequest(config, deps),
-    )) as any
+    const r2 = (await postWf({ wfs: t1 })(() => handleWfOutletRequest(config, deps))) as any
     expect(r2.wfs).toBe(t1)
 
     // Submit input → advances to second pause which swaps to B.
@@ -1161,7 +1279,9 @@ describe('strategy swap', () => {
     app.step('swap-on-first', {
       handler: () => {
         const { input } = useWfState()
-        if (input()) { return }
+        if (input()) {
+          return
+        }
         swapStrategy('B')
         return outletHttp({ fields: ['first'] })
       },
@@ -1169,7 +1289,9 @@ describe('strategy swap', () => {
     app.step('second-pause', {
       handler: () => {
         const { input } = useWfState()
-        if (input()) { return }
+        if (input()) {
+          return
+        }
         // No swap here — relies on the prefix-restored strategy.
         return outletHttp({ fields: ['second'] })
       },
@@ -1183,9 +1305,7 @@ describe('strategy swap', () => {
     const deps = makeDeps(app)
 
     // Event 1: start → swap to B → pause-1 → B.<raw1>
-    const r1 = (await postWf({ wfid: 'sticky' })(() =>
-      handleWfOutletRequest(config, deps),
-    )) as any
+    const r1 = (await postWf({ wfid: 'sticky' })(() => handleWfOutletRequest(config, deps))) as any
     const t1 = r1.wfs as string
     expect(t1.startsWith('B.')).toBe(true)
 
@@ -1217,7 +1337,9 @@ describe('strategy swap', () => {
 
     const app = createWfApp()
     app.step('observe-1', {
-      handler: () => { seen.push(useWfStrategy().current() ?? '<none>') },
+      handler: () => {
+        seen.push(useWfStrategy().current() ?? '<none>')
+      },
     })
     app.step('observe-2', {
       handler: () => {
@@ -1232,9 +1354,7 @@ describe('strategy swap', () => {
       outlets: [httpOutlet],
     }
 
-    await postWf({ wfid: 'observe' })(() =>
-      handleWfOutletRequest(config, makeDeps(app)),
-    )
+    await postWf({ wfid: 'observe' })(() => handleWfOutletRequest(config, makeDeps(app)))
     expect(seen).toEqual(['A', 'B'])
   })
 
@@ -1251,9 +1371,7 @@ describe('strategy swap', () => {
       outlets: [httpOutlet],
     }
     await expect(
-      postWf({ wfid: 'noop' })(() =>
-        handleWfOutletRequest(config, makeDeps(app)),
-      ),
+      postWf({ wfid: 'noop' })(() => handleWfOutletRequest(config, makeDeps(app))),
     ).rejects.toThrow(/Invalid strategy name/)
   })
 })

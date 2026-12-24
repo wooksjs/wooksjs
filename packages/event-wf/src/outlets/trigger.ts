@@ -1,8 +1,9 @@
 import type { TFlowOutput } from '@prostojs/wf'
-import type { WfState, WfStateStrategy } from '@prostojs/wf/outlets'
+import type { WfOutlet, WfOutletResult, WfState, WfStateStrategy } from '@prostojs/wf/outlets'
 import { current } from '@wooksjs/event-core'
 import type { EventContext } from '@wooksjs/event-core'
 import { useCookies, useResponse, useUrlParams } from '@wooksjs/event-http'
+import type { HttpResponse } from '@wooksjs/event-http'
 import { useBody } from '@wooksjs/http-body'
 
 import type { WfPauseRequest } from '../pause-request'
@@ -138,6 +139,26 @@ export async function handleWfOutletRequest(
   return value
 }
 
+/** Stands in for an outlet when a step failed with a retriable error. */
+const ERROR_OUTLET = { name: 'error' }
+
+function errorAnswer(output: { error?: Error; errorList?: unknown }): Record<string, unknown> {
+  return { error: output.error?.message, errorList: output.errorList }
+}
+
+/** The status, headers and cookies an outlet answers with, next to its `response`. */
+function applyAnswer(response: HttpResponse, result: WfOutletResult | void): void {
+  if (result?.status !== undefined) {
+    response.setStatus(result.status)
+  }
+  for (const [name, value] of Object.entries(result?.headers ?? {})) {
+    response.setHeader(name, value)
+  }
+  for (const [name, cookie] of Object.entries(result?.cookies ?? {})) {
+    response.setCookie(name, cookie.value, cookie.options as never)
+  }
+}
+
 async function runTrigger(
   config: WfOutletTriggerConfig,
   deps: WfOutletTriggerDeps,
@@ -232,7 +253,7 @@ async function runTrigger(
       expectSchemaId: listsSet ? resolvedId : undefined,
     })
     try {
-      return await settle(output)
+      return await settle(output, defaultName)
     } catch (error) {
       if (!committed) {
         await discardNewState()
@@ -311,7 +332,7 @@ async function runTrigger(
         eventContext: ctx,
         strategy: { name: unwrapped.name },
       })
-      return await settle(output)
+      return await settle(output, unwrapped.name)
     } catch (error) {
       // Delivered out of band: that token is the continuation — never discard or restore.
       // Not delivered out of band: the client still holds the old token — clean up the new
@@ -327,7 +348,10 @@ async function runTrigger(
   }
 
   /** Answers a finished or paused run: persist + deliver on pause, the finished value on finish. */
-  async function settle(output: TFlowOutput<unknown, unknown, WfPauseRequest>): Promise<unknown> {
+  async function settle(
+    output: TFlowOutput<unknown, unknown, WfPauseRequest>,
+    strategyName: string,
+  ): Promise<unknown> {
     const render = config.renderEnvelope
     if (output.finished) {
       // The resumed token died with the run: expire the cookie holding it
@@ -357,9 +381,15 @@ async function runTrigger(
       return render ? render(value, finishedInfo) : value
     }
 
-    if (output.inputRequired) {
-      const outletReq = output.inputRequired
-      const outletHandler = ctx.get(outletsRegistryKey).get(outletReq.outlet)
+    if (output.inputRequired || output.error) {
+      // A retriable error waits at the failed step, like a pause answered to the caller
+      const outletReq: WfPauseRequest = output.inputRequired ?? {
+        outlet: ERROR_OUTLET.name,
+        stateStrategy: strategyName,
+      }
+      const outletHandler: WfOutlet | undefined = output.inputRequired
+        ? ctx.get(outletsRegistryKey).get(outletReq.outlet)
+        : { ...ERROR_OUTLET, deliver: async () => ({ response: errorAnswer(output) }) }
       if (!outletHandler) {
         throw wfTriggerError({
           code: 'WF_UNKNOWN_OUTLET',
@@ -422,9 +452,10 @@ async function runTrigger(
       const result = await outletHandler.deliver(outletReq, newToken)
       // The token has left the server (email, SMS…): this request is committed from here on.
       committed = outOfBand
+      applyAnswer(response, result)
       const delivered = result?.response
       let envelope: unknown = delivered ?? { waiting: true }
-      if (render) {
+      if (render && output.inputRequired) {
         envelope = await render(envelope, {
           phase: 'paused',
           outlet: outletReq.outlet,
@@ -453,10 +484,6 @@ async function runTrigger(
       }
 
       return envelope
-    }
-
-    if (output.error) {
-      return { error: output.error.message, errorList: output.errorList }
     }
 
     return { error: 'Unexpected workflow state' }

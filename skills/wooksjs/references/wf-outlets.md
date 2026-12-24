@@ -159,7 +159,9 @@ Built-in outlets: `createHttpOutlet()` = `'caller'`, `createEmailOutlet()` = `'o
 
 Any custom outlet whose resumer is a different principal than the HTTP caller MUST declare `'out-of-band'`, otherwise the caller receives a token they shouldn't have — a privilege escalation vector.
 
-`deliver()` returns a `WfOutletResult`, but the trigger consumes only `.response` — `status`/`headers`/`cookies` returned by an outlet are ignored. Set HTTP status/headers via `useResponse()` inside `deliver()` if needed.
+`deliver()` returns a `WfOutletResult`: `response` (the body), `status`, `headers`, `cookies` (`{ name: { value, options } }`), all set on the HTTP answer.
+
+A step that throws `StepRetriableError` answers `{ error, errorList }` with the token (body or cookie, as configured): a request with that token runs the failed step again. `beforePersist` sees it with `outlet: 'error'`; `renderEnvelope` is not called.
 
 ---
 

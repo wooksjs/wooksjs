@@ -22,9 +22,7 @@ export const wfShortcuts = {
 
 /** Configuration options for the WooksWf adapter. */
 export interface TWooksWfOptions {
-  onError?: (e: Error) => void
   onNotFound?: TWooksHandler
-  onUnknownFlow?: (schemaId: string, raiseError: () => void) => unknown
   logger?: TConsoleBase
   eventOptions?: EventContextOptions
   router?: TWooksOptions['router']
@@ -497,23 +495,6 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
       ;(result.state as { flowParams?: TWfFlowParams }).flowParams = flowParams
     }
     return result
-  }
-
-  protected onError(e: Error) {
-    if (this.opts?.onError) {
-      this.opts.onError(e)
-    } else {
-      this.error(e.message)
-      process.exit(1)
-    }
-  }
-
-  protected error(e: string | Error) {
-    if (typeof e === 'string') {
-      console.error(`${__DYE_RED__}ERROR: ${__DYE_RESET__}${e}`)
-    } else {
-      console.error(`${__DYE_RED__}ERROR: ${__DYE_RESET__}${e.message}`)
-    }
   }
 }
 
