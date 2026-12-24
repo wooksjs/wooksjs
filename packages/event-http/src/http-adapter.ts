@@ -574,12 +574,14 @@ export class WooksHttp extends WooksAdapterBase {
           result !== undefined &&
           typeof (result as Promise<unknown>).then === 'function'
         ) {
-          ;(result as Promise<unknown>).catch((error) => {
-            endUpgrade(socket, this.logUpgradeError(ctx, error), written)
-          })
+          ;(result as Promise<unknown>).then(
+            (value) => this.refuseReturnedError(value, ctx, socket, written),
+            (error) => endUpgrade(socket, this.logUpgradeError(ctx, error), written),
+          )
           return
         }
         // Sync handler succeeded — upgrade is handled by ws.upgrade() side-effect
+        this.refuseReturnedError(result, ctx, socket, written)
         return
       } catch (error) {
         const status = this.logUpgradeError(ctx, error)
@@ -588,6 +590,18 @@ export class WooksHttp extends WooksAdapterBase {
           return
         }
       }
+    }
+  }
+
+  /** As for any request, an error that the handler returns counts like one that it throws. */
+  private refuseReturnedError(
+    result: unknown,
+    ctx: EventContext,
+    socket: Duplex,
+    written: number,
+  ): void {
+    if (result instanceof Error) {
+      endUpgrade(socket, this.logUpgradeError(ctx, result), written)
     }
   }
 

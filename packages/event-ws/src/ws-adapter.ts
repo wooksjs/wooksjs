@@ -164,7 +164,10 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
 
   /** Start a standalone server (without event-http). */
   async listen(port: number, hostname?: string): Promise<void> {
-    const server = (this.server = http.createServer())
+    const server = (this.server = http.createServer((_req, res) => {
+      // only WebSockets here
+      res.writeHead(426, { connection: 'Upgrade', upgrade: 'websocket', 'content-length': 0 }).end()
+    }))
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       this.doUpgrade(req, socket, head)
     })

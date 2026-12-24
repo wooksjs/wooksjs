@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Wooks } from 'wooks'
 import { WebSocket } from 'ws'
 
-import { createHttpApp } from '../../../event-http/src'
+import { createHttpApp, HttpError } from '../../../event-http/src'
 import {
   createWsApp,
   currentConnection,
@@ -116,6 +116,38 @@ it('close() ends the server of listen(), not one of the HTTP adapter', async () 
     )
   expect(await status(alone.port)).toBe('ECONNREFUSED')
   expect(await status(withHttp.port)).toBe(404)
+})
+
+it('a plain HTTP request to the server of listen() is told to upgrade', async () => {
+  const { port } = await serve('standalone', () => {})
+  const res = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) })
+  expect(res.status).toBe(426)
+  expect(res.headers.get('upgrade')).toBe('websocket')
+})
+
+it.each<[string, () => unknown, number]>([
+  ['returns an HttpError', () => new HttpError(401), 401],
+  ['resolves to an HttpError', async () => new HttpError(403), 403],
+  ['returns a WsError', () => new WsError(409, 'taken'), 409],
+  ['returns another error', () => new Error('secret'), 500],
+  ['throws an HttpError', () => Promise.reject(new HttpError(401)), 401],
+])('an upgrade route that %s refuses the connection', async (_, handler, status) => {
+  const wooks = new Wooks({ logger: makeLogger() })
+  const http = createHttpApp({ logger: makeLogger() }, wooks)
+  createWsApp(http)
+  http.upgrade('/guarded', handler)
+  await http.listen(0, '127.0.0.1')
+  const { port } = http.getServer()!.address() as AddressInfo
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/guarded`)
+  const refused = await new Promise((resolve) => {
+    socket.on('unexpected-response', (_req, res) => resolve(res.statusCode))
+    socket.on('error', resolve)
+    socket.on('open', () => resolve('open'))
+  })
+  expect(refused).toBe(status)
+  socket.terminate()
+  // nothing holds the server open
+  await http.close()
 })
 
 const UPGRADE = [
