@@ -181,6 +181,15 @@ const smsOutlet: WfOutlet = {
 }
 ```
 
+The object that `deliver()` returns becomes the HTTP answer. All fields are optional:
+
+| Field | Meaning |
+|---|---|
+| `response` | the body |
+| `status` | the HTTP status |
+| `headers` | `{ name: value }` |
+| `cookies` | `{ name: { value, options } }` |
+
 #### `tokenDelivery`
 
 Declares how the resumption token reaches the resumer. This is a **security-critical** field — get it wrong and the HTTP caller who triggered the pause will receive the token intended for a different principal.
@@ -473,13 +482,13 @@ The trigger **throws** every refusal as an `HttpError`, so app error handlers (m
 
 The table is exported as `WF_TRIGGER_ERRORS` (`code → { status, message }`) for building translation catalogs. The English text is in `message`; `error` is the status text, as for every `HttpError`. Clients can switch on `code` and fall back to `message`.
 
-A flow that fails without asking for input (a non-retriable step error is thrown, not returned) is not a refusal: it propagates as the step's own error.
+An error that a step throws is not a refusal: it propagates as the step's own error, unless it is a [retriable error](#retriable-errors).
 
 On pause — including a re-pause at the same step for validation retry, and on advance to the next paused step — the trigger re-persists state under the **same** handle (with `HandleStateStrategy`; the exceptions are listed under [Resume Semantics](#resume-semantics)). The `wfs` returned in the response equals the one in the request, so a step handler that validates input and decides to re-prompt via `outletHttp(form, { error: 'invalid' })` returns the unchanged token, and the caller (or a refresh) keeps using it.
 
 `EncapsulatedStateStrategy` is the exception: the token IS the encrypted state, so the returned `wfs` differs from the one in the request whenever the state changes. The client should always read the token from the response body or cookie on this strategy.
 
-**Fail-closed on unexpected errors (default).** A consumed handle is restored only after the step returns. If the step throws unexpectedly, the engine never reaches the re-persist call — the handle is gone and the user must restart the workflow. This is the security-preferred behavior (no lingering replayable token after a failed attempt). Handle expected validation failures by returning an outlet signal from the step handler (the engine re-persists under the same handle on the re-pause), NOT by throwing.
+**Fail-closed on unexpected errors (default).** A consumed handle is restored only after the step returns. If the step throws any error other than a retriable one, the engine never reaches the re-persist call — the handle is gone and the user must restart the workflow. This is the security-preferred behavior (no lingering replayable token after a failed attempt). Handle expected validation failures by returning an outlet signal from the step handler (the engine re-persists under the same handle on the re-pause), NOT by throwing.
 
 #### Retrying a failed resume (`restoreOnError`)
 
@@ -520,6 +529,18 @@ The failing step's writes to the workflow context are discarded — **including 
 ::: warning Side effects become retryable
 A restore puts back the state from before the resumed run, so every step of that run executes again on retry — not only a step that threw. When a later stage fails (`persist`, delivery, `renderEnvelope`, `onFinished`), steps that already succeeded (sent an email, charged a card) run again. Make such steps idempotent before enabling `restoreOnError`, or restrict it with the predicate form.
 :::
+
+### Retriable errors
+
+A step that throws a [`StepRetriableError`](/wf/steps#handling-retriable-errors), for example because the bank is not reachable, does not end the run. The trigger stores the state and answers with the error and the token, in the body or in the cookie as [configured](#token-configuration):
+
+```json
+{ "error": "bank is down", "errorList": ["try later"], "wfs": "…" }
+```
+
+- A request with that token runs the failed step again. The steps before it do not run again.
+- The HTTP status is that of a normal answer, so a client checks `error`.
+- `beforePersist` is called with `pause.outlet` set to `'error'`; `renderEnvelope` is not called.
 
 ### Token Configuration
 

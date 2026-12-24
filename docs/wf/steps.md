@@ -190,4 +190,6 @@ if (!output.finished && output.error) {
 }
 ```
 
+In a workflow that runs over HTTP outlets, the client retries by sending the token it got with the error: see [Retriable errors](/wf/outlets#retriable-errors).
+
 Regular (non-retriable) errors propagate normally and are thrown from `start()` / `resume()`.
