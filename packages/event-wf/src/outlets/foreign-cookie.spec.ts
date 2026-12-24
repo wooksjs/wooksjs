@@ -344,6 +344,16 @@ describe('the recorded wfid', () => {
     expect((await post({ wfid: 'long/9' }, minted.token)).cookie).not.toBe(minted.token)
   })
 
+  it('is not stored when it is longer than 256 characters: its flow decides then', async () => {
+    const { post, meta } = longRun()
+    const id = (length: number) => `long/7?${'x'.repeat(length - 7)}`
+    const fits = await post({ wfid: id(256) })
+    expect((await meta(fits.cookie!))?.[WF_REQUESTED_ID_KEY]).toHaveLength(256)
+    const long = await post({ wfid: id(257) })
+    expect(await meta(long.cookie!)).not.toHaveProperty(WF_REQUESTED_ID_KEY)
+    expect((await post({ wfid: id(257) }, long.cookie)).cookie).toBe(long.cookie)
+  })
+
   it('is not shown to hooks or the client, and a hook cannot change it', async () => {
     const seen: unknown[] = []
     const { post, meta } = longRun({

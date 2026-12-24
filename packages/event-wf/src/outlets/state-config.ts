@@ -113,10 +113,17 @@ export function requestedId(meta: Record<string, unknown> | undefined): string |
   return typeof id === 'string' ? id : undefined
 }
 
-/** `state` recording exactly `id`; without one, recording none (what the app's hooks see). */
+/** The client chooses the id's length (`login?…`), so a longer one is not stored. */
+const MAX_REQUESTED_ID = 256
+
+/**
+ * `state` recording exactly `id`. Without one, or with one too long to store, it records none:
+ * what the app's hooks see, and a run that is judged on its flow.
+ */
 export function withRequestedId(state: WfState, id?: string): WfState {
   const { [WF_REQUESTED_ID_KEY]: _recorded, ...meta } = state.meta ?? {}
-  return { ...state, meta: id === undefined ? meta : { ...meta, [WF_REQUESTED_ID_KEY]: id } }
+  const stored = id !== undefined && id.length <= MAX_REQUESTED_ID
+  return { ...state, meta: stored ? { ...meta, [WF_REQUESTED_ID_KEY]: id } : meta }
 }
 
 /**
