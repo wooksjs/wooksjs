@@ -531,10 +531,16 @@ export class WooksHttp extends WooksAdapterBase {
       .some((route) => (route.method as string) === 'UPGRADE')
   }
 
-  /** A refusal by an `HttpError` is no failure: logging it would let any client fill the log. */
+  /**
+   * A refusal (an `HttpError`, or a `WsError` of `@wooksjs/event-ws`) is no failure: as an error in
+   * the log it would let any client fill it.
+   */
   private logUpgradeError(ctx: EventContext, error: unknown): void {
-    if (!(error instanceof HttpError)) {
-      this.logger.error(`Upgrade handler error: ${requestLabel(ctx.get(httpKind.keys.req))}`, error)
+    const label = requestLabel(ctx.get(httpKind.keys.req))
+    if (error instanceof HttpError || (error instanceof Error && error.name === 'WsError')) {
+      this.logger.debug(`Upgrade refused: ${label}: ${error.message}`)
+    } else {
+      this.logger.error(`Upgrade handler error: ${label}`, error)
     }
   }
 

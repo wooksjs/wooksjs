@@ -59,10 +59,23 @@ describe('messages about a failed request name the method and the path, not the 
   })
 })
 
-it('an upgrade refused with an HttpError is not logged as a failure', async () => {
-  app = createHttpApp({ logger: logger as never }, new Wooks())
+it.each([
+  ['an HttpError', () => new HttpError(401, 'sign in')],
+  // of @wooksjs/event-ws, which this package does not know
+  ['a WsError', () => Object.assign(new Error('sign in'), { name: 'WsError' })],
+])('an upgrade refused with %s is not logged as a failure', async (_name, makeError) => {
+  const errors: string[] = []
+  app = createHttpApp(
+    {
+      logger: {
+        ...logger,
+        error: (message: unknown) => void errors.push(String(message)),
+      } as never,
+    },
+    new Wooks(),
+  )
   const refuse = () => {
-    throw new HttpError(401)
+    throw makeError()
   }
   app.ws({
     reqKey: key<IncomingMessage>('test.req'),
@@ -79,7 +92,6 @@ it('an upgrade refused with an HttpError is not logged as a failure', async () =
       () => {},
     )
   }
-  expect(lines.filter((line) => line.includes('Upgrade handler'))).toEqual([
-    'Upgrade handler error: GET /broken',
-  ])
+  expect(errors).toEqual(['Upgrade handler error: GET /broken'])
+  expect(lines).toContain('Upgrade refused: GET /async: sign in')
 })
