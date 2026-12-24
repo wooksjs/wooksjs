@@ -1,59 +1,47 @@
-# Why Wooks?
+# Why Wooks
 
-## The Core Insight
+Every handler needs facts about its request: who is the user, which tenant, what is in the body. This page says how Wooks gets them to your code, and when another tool is the better choice.
 
-Every backend framework needs to manage event context — the accumulated state of a request as it flows through your app. Who is the user? What are the route params? What's in the body? What permissions do they have?
+## The problem
 
-Most frameworks treat this as an afterthought:
+Usually code that runs before the handler finds these facts and stores them on an object that travels through the app.
 
-- **Express / Fastify** let you tack properties onto `req` — an untyped grab bag that grows with every middleware. Want the user's role? Hope the `authenticate` middleware ran first and set `req.user`. Want type safety? Manually extend the `Request` interface and hope reality matches.
-- **h3** has a cleaner `event` object, but no built-in system for extending it type-safely or computing properties lazily. You end up writing the same ad-hoc patterns.
+- In **Express**, a middleware [adds a property to `req`](https://expressjs.com/en/guide/writing-middleware.html). You declare its type separately, and as optional, because the middleware may not have run.
+- **Fastify** lets you [declare such properties](https://fastify.dev/docs/latest/Reference/Decorators/) and read them with a function that throws when the name was never declared. A hook still has to fill them for each request.
+- **h3** has [`event.context`](https://h3.dev/guide/api/h3event) for your own properties. You pass `event` to each function that needs it.
+- **Hono** has typed variables, and a [middleware](https://hono.dev/docs/middleware/builtin/context-storage) that makes them available without passing the context.
 
-Wooks treats **event context as the central design problem**:
+So the handler depends on something that ran earlier, and a function deep in the app needs the object as an argument.
 
-- **Typed slots** — declare context properties with compile-time types, not string keys on a mutable object
-- **Lazy computation** — nothing runs until accessed; `cached()` slots compute on first read and stay cached
-- **Automatic caching** — call a wook ten times, it only does work once
-- **Type-safe extensibility** — `defineWook()` lets you create composables that extend the context without touching any global object
+## What is different
 
-The composable API — `useRequest()`, `useBody()`, `useAuthorization()` — is what naturally emerges from this. It's not syntactic sugar over `req` and `res`. It's what proper event context management actually looks like.
+### The code that needs a fact asks for it
 
-## The Origin Story
+`useUser()` finds the user the first time somebody calls it, and gives the same result to all later callers of that request. There is no order to keep: a composable that needs another one calls it. Its type is what the function returns, so there is nothing to declare.
 
-We were building backend services while using Vue's Composition API heavily on the frontend. The contrast was painful.
+### Nothing runs that nobody asked for
 
-In Vue, you write `useAuth()` and get back credentials, state, and actions — typed, cached, self-contained. On the backend, you'd pass context objects through every function, parse data eagerly in middleware, and pray the types lined up.
+Cookies are parsed when you read one, the body when you call `parseBody()`. A request that you refuse first costs no parsing.
 
-The question was simple: **why can't Vue-style composables exist on the server?**
+### One way for four kinds of events
 
-Turns out they can — thanks to `AsyncLocalStorage`. It gives you per-event context propagation, the same concept that makes `ref()` and `computed()` work in Vue's setup functions, but for async handlers. Once we had that, the pattern mapped naturally to any event type: HTTP requests, CLI commands, workflows, custom events. We called these server-side composables **wooks** — from **w**(eb) (h)**ooks**.
+HTTP, WebSocket messages, commands and workflows work the same way. A composable that uses only common data, such as the logger, works in all of them. In a WebSocket message, `useCookies()` reads the cookies of the request that opened the connection.
 
-## The Design Decisions
+## Speed
 
-### Lazy by default
+In our [benchmark](/benchmarks/wooks-http) with a mix of typical requests, Wooks is second, close behind Fastify and ahead of Hono, h3 and Express. It is the fastest of the five at reading data for a user with a session cookie, but not when each handler also makes a simulated Redis call: then Fastify is ahead there too. Fastify is also faster with small JSON bodies, refused logins and unknown paths. So do not choose Wooks for speed alone.
 
-With middleware, what is parsed before your handler depends on what is mounted and in which order. Wooks does nothing until you ask. Data is parsed on demand, computed lazily, and cached for the event lifetime. It skips work the handler never needs, and it makes the code honest about what it actually does.
+## When to choose Wooks
 
-### No middleware pipeline
+- Your handlers and services share many facts about a request, and you are tired of passing them on.
+- Your app has more than one entrance: an API and a command-line tool, or an API and WebSockets.
+- Your processes wait for people and go on later ([workflows](/wf/)).
+- You want to add this style to an app you have: Wooks runs [inside Express, Fastify and h3](/webapp/integrations/).
 
-Middleware forces you to think about ordering — get it wrong and the bugs are subtle. Wooks have no ordering. They read from context, they write to context, and they can be called from anywhere. There's no pipeline to break, no "did that middleware run yet?" guessing games.
+## When not to
 
-### One pattern for everything
-
-HTTP, CLI, and workflows share the same `EventContext`, the same `defineWook`, the same `key`/`cached` primitives. Write a logging wook once — it works in an HTTP handler, a CLI handler, and a workflow step, unchanged. The framework doesn't care what kind of event triggered the handler. It only cares about what's in the context.
-
-### Types that actually work
-
-`key<string>('userId')` gives you a `Key<string>`. `defineWook((ctx) => ({ ... }))` infers the return type. No indirection, no string casts, no manual interface extensions. Every primitive is generic — type safety comes for free.
-
-## Performance
-
-In a [production-realistic benchmark](/benchmarks/wooks-http) simulating a SaaS API with auth, cookies, and body parsing, Wooks is second on traffic-mix throughput, 1.02x behind Fastify and ahead of Hono, h3, and Express.
-
-The lazy architecture shows most in cookie-heavy browser traffic (the most common SaaS pattern): Wooks has the highest throughput of the frameworks tested on cookie-authenticated GET routes. Wooks is slower than Fastify on small JSON bodies, auth failures and 404s.
-
-The underlying [`@prostojs/router`](https://github.com/prostojs/router) trades some raw lookup speed for a rich feature set — regex constraints, multiple wildcards, optional parameters. It sits mid-pack in the [router benchmark](/benchmarks/router), and routing is a small part of the per-request cost in a full HTTP server.
-
-## When to Use Wooks
-
-Wooks is a great fit if you want backend code that reads like Vue composables — function calls that return typed data, no ceremony. It shines when you're handling multiple event types (HTTP, CLI, workflows) with a consistent API, when you care about TypeScript ergonomics, or when you want explicit control over what work actually gets done per event.
+- **You need code that runs before every handler.** Wooks has no middleware. A handler that forgets to call `useUser()` is open to everybody. [Moost](https://moost.org) has interceptors for whole controllers and apps.
+- **You need ready-made plugins.** Express and Fastify have many, for logins, sessions, API descriptions and more. With Wooks you connect libraries yourself.
+- **You want requests checked by a schema** as part of the framework: [Fastify does this](https://fastify.dev/docs/latest/Reference/Validation-and-Serialization/).
+- **You deploy to a runtime without Node's modules.** Wooks needs `node:http`, `node:async_hooks` and others. Hono and h3 are made for many runtimes.
+- **You want a big community.** Wooks is a small project. You will find few answers and few colleagues who know it already.

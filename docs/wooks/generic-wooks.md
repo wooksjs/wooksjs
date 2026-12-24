@@ -1,130 +1,72 @@
-# Generic Wooks
+# Composables for Every Event
 
-[What is a wook?](/wooks/what#what-is-a-wook)
+These composables work in all kinds of events: HTTP requests, WebSocket messages, commands, workflow steps, and [events of your own](/wooks/advanced/wooks-adapter).
 
-Wooks provides a set of generic wooks that work across all event "flavors" (HTTP, CLI, Workflow, or custom). These wooks give you access to core event properties — such as event IDs, logging, and route parameters — regardless of the underlying event type.
-
-[[toc]]
-
-## Overview
-
-These wooks are defined in the `@wooksjs/event-core` package, but they are re-exported by the main `wooks` library. You can import them directly from `'wooks'`.
-
-**Example Import:**
 ```ts
-import { useEventId, useLogger, useRouteParams } from 'wooks'
+import { useEventId } from '@wooksjs/event-core'
+import { createHttpApp, useLogger, useRouteParams } from '@wooksjs/event-http'
+
+const app = createHttpApp()
+
+app.get('/orders/:id', () => {
+  const { id } = useRouteParams<{ id: string }>().params
+  useLogger('orders').info(`Request ${useEventId().getId()} reads order ${id}`)
+  return { id }
+})
+
+app.listen(3000)
 ```
 
-## `useEventId()`
+| Composable | Gives |
+|---|---|
+| [`useRouteParams()`](#userouteparams) | the parameters of the path |
+| [`useLogger(topic?)`](#uselogger) | the logger |
+| [`useEventId()`](#useeventid) | a unique id of the event |
+| [`useLocale()`](#uselocale) | the language |
 
-**Signature:**
-```ts
-function useEventId(ctx?: EventContext): {
-  getId: () => string
-}
-```
-
-**Description:**
-Provides a unique, per-event identifier. Useful for tracking and correlating logs or data associated with an individual event. The ID is a random UUID, generated lazily on first access and cached for the lifetime of the event.
-
-**Example:**
-```ts
-const { getId } = useEventId()
-console.log('Current Event ID:', getId())
-```
-
-## `useLogger()`
-
-**Signatures:**
-```ts
-function useLogger(): Logger
-function useLogger(topic: string): Logger
-function useLogger(ctx: EventContext): Logger
-function useLogger(topic: string, ctx: EventContext): Logger
-```
-
-**Description:**
-Returns the `Logger` instance associated with the current event context. The logger supports standard log methods (`info`, `warn`, `error`, `debug`) and is configured when the event context is created.
-
-When called with a `topic` string, creates a child logger via `logger.createTopic()` (if the logger supports it). This is useful for scoping log output to a specific area of your application. If the logger does not implement `createTopic`, the base logger is returned unchanged.
-
-*Learn more about [Logging in Wooks](/wooks/advanced/logging) in the advanced section.*
-
-**Examples:**
-```ts
-// Base event logger
-const logger = useLogger()
-logger.debug('Processing event')
-logger.error('Something went wrong')
-
-// Topic-scoped child logger
-const authLogger = useLogger('auth')
-authLogger.warn('Token expired')
-```
+All are in `@wooksjs/event-core`. Each adapter package, such as `@wooksjs/event-http`, exports them too, except `useEventId`.
 
 ## `useRouteParams()`
 
-**Signature:**
-```ts
-function useRouteParams<
-  T extends Record<string, string | string[]> = Record<string, string | string[]>
->(ctx?: EventContext): {
-  params: T
-  get: <K extends keyof T>(name: K) => T[K]
-}
-```
-
-**Description:**
-Accesses route parameters (e.g., path parameters in HTTP routes, command arguments in CLI mode, etc.). Returns a `params` object and a typed `get()` function to retrieve individual parameters by name.
-
-**Example:**
 ```ts
 const { params, get } = useRouteParams<{ id: string }>()
-console.log('Route Params:', params)
-console.log('ID Param:', get('id'))
+params.id // '42'
+get('id') // '42'
 ```
+
+For the route `/orders/:id` these are the parts of the path, for the command `deploy :env` its arguments. Values are strings, or a list of strings when the pattern uses a name more than once. The type is your statement about the pattern: nothing checks it.
+
+If no route was looked up for this event, it throws `Key "routeParams" is not set`.
+
+## `useLogger()`
+
+```ts
+useLogger().warn('Stock is low')
+useLogger('orders').warn('Stock is low') // with a topic
+```
+
+The logger has the methods `error`, `warn`, `info` and `debug`. [Logging](/wooks/advanced/logging) explains topics, levels, and how to use a logger of your own.
+
+## `useEventId()`
+
+```ts
+const id = useEventId().getId() // '8f14e45f-…'
+```
+
+A random UUID, created when you first ask for it. It stays the same for the whole event.
+
+A [child event](/wooks/child-events) has an id of its own. To find the messages of one WebSocket connection in the log, write the id of the connection too: `useEventId(currentConnection()).getId()`.
 
 ## `useLocale()`
 
-The locale of the current event, in any flavor. Wooks only carries it and never translates.
-
 ```ts
-import { useLocale } from '@wooksjs/event-core' // also re-exported by every adapter
-
-useLocale().set('de')                    // this event and its child events
-useLocale().set(() => pickLocale())      // lazy: runs on the first get(), once
-const locale = useLocale().get()         // nearest value up the parent chain, else undefined
+useLocale().set('de') // for this event and its child events
+useLocale().set(() => pickLocale()) // your function, called once on the first get()
+useLocale().get() // 'de', or undefined if nothing was set
 ```
 
-A child event (a workflow step started from a request) reads its parent's locale; a value set on the child never reaches the parent. For HTTP, `createHttpApp({ resolveLocale })` installs your policy on every request — see [Locale](/webapp/locale).
+Wooks only keeps the language. It does not translate. A child event reads the language of its parent, and a language set in the child does not change the parent. For HTTP, you choose the language of all requests in one place: see [Locale](/webapp/locale).
 
-## `current()`
+## In code that has the context
 
-**Signature:**
-```ts
-function current(): EventContext
-```
-
-**Description:**
-Returns the active `EventContext` for the current async execution scope. This is the low-level primitive that all wooks use internally. Most application code should use higher-level wooks, but `current()` is available for advanced use cases or when building custom wooks.
-
-Throws an error if called outside an event context.
-
-*Learn more about [Event Context](/wooks/advanced/wooks-context) in the advanced section.*
-
-**Example:**
-```ts
-import { current } from '@wooksjs/event-core'
-
-const ctx = current()
-```
-
-## Summary
-
-These generic wooks form the foundational layer of Wooks' event-driven approach:
-
-- **`useEventId()`:** Get a unique event identifier.
-- **`useLogger()`:** Access the event-scoped logger ([More About Logging in Wooks](/wooks/advanced/logging)).
-- **`useRouteParams()`:** Access path or argument parameters for the current event.
-- **`useLocale()`:** Read or set the event's locale, inherited by child events ([Locale](/webapp/locale)).
-- **`current()`:** Directly access the underlying event context for advanced scenarios ([More About Event Context](/wooks/advanced/wooks-context)).
+Each of these composables also takes the [event context](/wooks/advanced/wooks-context) as its last argument: `useRouteParams(ctx)`, `useLogger('orders', ctx)`. You need it to ask about [another event](/wooks/child-events) or [in a callback](/wooks/custom-composables#callbacks-of-other-events).

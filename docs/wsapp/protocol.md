@@ -1,182 +1,109 @@
 # Wire Protocol
 
-The server (`@wooksjs/event-ws`) and client (`@wooksjs/ws-client`) communicate using a simple JSON protocol over WebSocket text frames. No custom framing, no binary encoding — just JSON.
+What the server and the client send to each other. You need this page to write a client in another language, or to use another format than JSON. Each message is one JSON object in a WebSocket text frame.
 
-[[toc]]
+## Messages
 
-## Message Types
-
-There are three message shapes:
-
-### Client → Server
-
-```ts
-interface WsClientMessage {
-  event: string            // Event registered with onMessage() (e.g. "message", "join", "subscribe")
-  path: string             // Route path (e.g. "/chat/general")
-  data?: unknown           // Payload
-  id?: string | number     // Correlation ID — present for RPC (call()), absent for fire-and-forget (send())
-}
-```
-
-### Server → Client: Reply
-
-Sent when the client message included an `id`. Exactly one reply per request.
-
-```ts
-interface WsReplyMessage {
-  id: string | number               // Matches the client's correlation ID
-  data?: unknown                     // Handler return value
-  error?: { code: number; message: string }  // Present on error, mutually exclusive with data
-}
-```
-
-### Server → Client: Push
-
-Server-initiated messages: broadcasts, direct sends, subscription notifications.
-
-```ts
-interface WsPushMessage {
-  event: string                      // Event type
-  path: string                       // Concrete path
-  params?: Record<string, string>    // Route params extracted by server router
-  data?: unknown                     // Payload
-}
-```
-
-## Message Flow
-
-### RPC (call)
-
-```
-Client                              Server
-  │                                   │
-  │  { event: "join",                 │
-  │    path: "/chat/general",         │
-  │    data: { name: "Alice" },       │
-  │    id: 1 }                        │
-  │ ──────────────────────────────▶  │
-  │                                   │ routes by event + path
-  │                                   │ runs handler
-  │                                   │
-  │  { id: 1,                         │
-  │    data: { joined: true } }       │
-  │ ◀──────────────────────────────  │
-```
-
-### Fire-and-forget (send)
-
-```
-Client                              Server
-  │                                   │
-  │  { event: "message",             │
-  │    path: "/chat/general",        │
-  │    data: { text: "Hi!" } }       │
-  │ ──────────────────────────────▶  │
-  │                                   │ routes by event + path
-  │                                   │ runs handler
-  │                                   │ return value ignored (no id)
-```
-
-### Push (broadcast)
-
-```
-Client A                Server               Client B
-  │                       │                     │
-  │  { event: "message",  │                     │
-  │    path: "/chat/gen", │                     │
-  │    data: { text } }   │                     │
-  │ ─────────────────────▶│                     │
-  │                       │  { event: "message",│
-  │                       │    path: "/chat/gen",│
-  │                       │    params: { room: "gen" },
-  │                       │    data: { text } } │
-  │                       │────────────────────▶│
-```
-
-## Routing
-
-The server routes incoming messages using `event` as the method and `path` as the route pattern, identical to how HTTP uses `GET`/`POST` + URL:
-
-```ts
-// Server
-ws.onMessage('join', '/chat/:room', handler)     // matches event="join", path="/chat/general"
-ws.onMessage('message', '/chat/:room', handler)  // matches event="message", path="/chat/general"
-ws.onMessage('query', '/users/:id', handler)     // matches event="query", path="/users/42"
-ws.onMessage('echo', '/*', handler)              // matches event="echo", any path
-```
-
-Route parameters are extracted by the router and available via `useRouteParams()`.
-
-Only events registered with `onMessage()` are reachable. When the router is shared with an HTTP, CLI or workflow app, a message such as `{ "event": "GET", "path": "/users" }` does not reach the `GET /users` route: it gets the same `404` as any unknown event.
-
-## Error Responses
-
-### Handler error
-
-When a handler throws and the client sent an `id`:
+### From the client
 
 ```json
-{ "id": 1, "error": { "code": 400, "message": "Name is required" } }
+{ "event": "say", "path": "/chat/general", "data": { "text": "Hi" }, "id": 1 }
 ```
 
-### No matching handler
+| Field | Type | |
+|---|---|---|
+| `event` | string | the first argument of [`onMessage()`](./handlers) |
+| `path` | string | a path that fits the pattern of the handler |
+| `data` | anything | optional |
+| `id` | string or number | optional. With an `id` the server replies. Use another one for each message that waits for its reply |
 
-When no handler matches the event + path and the client sent an `id`:
+### Reply
+
+One reply for each message with an `id`, with the same `id`. It has either `data` or `error`:
 
 ```json
-{ "id": 1, "error": { "code": 404, "message": "Not found" } }
+{ "id": 1, "data": { "saved": true } }
 ```
-
-### Unhandled error
-
-When a non-`WsError` exception is thrown:
 
 ```json
-{ "id": 1, "error": { "code": 500, "message": "Internal Error" } }
+{ "id": 1, "error": { "code": 400, "message": "Say something" } }
 ```
 
-If the client didn't send an `id`, nothing is sent to the client; unexpected (non-`WsError`) exceptions are logged server-side, while thrown `WsError` instances are silently swallowed.
+`data` is `null` if the handler returns nothing. Replies may come in another order than the messages.
 
-## Message Discrimination
+### Push
 
-The client distinguishes incoming messages by shape:
+What the server sends by itself. It has no `id`:
 
-| Shape | Type | Routed to |
-|-------|------|----------|
-| Has `id` field | Reply | RPC tracker — resolves or rejects a pending `call()` |
-| Has `event` + `path` fields | Push | Push dispatcher — fires matching `on()` handlers |
-| Unparseable | — | Silently dropped |
+```json
+{ "event": "said", "path": "/chat/general", "params": { "room": "general" }, "data": { "text": "Hi" } }
+```
 
-## Edge Cases
+`params` and `data` may be missing. `path` of a broadcast is the name of the [room](./rooms).
 
-| Scenario | Behavior |
-|----------|---------|
-| Message exceeds `maxMessageSize` (default: 1 MB) | The connection is closed with code `1009` |
-| Message arrives while an async `onConnect` is pending | Held, then handled in order once the connection is accepted. More than 1000 messages, or more bytes than 1 MB (`maxMessageSize` when larger), close the connection with code `1008` |
-| Message arrives after the server closed the connection | Ignored |
-| JSON parse failure, or `event` / `path` is not a string | Silently dropped |
-| No handler matched, no `id` | Silently dropped |
-| No handler matched, has `id` | `{ id, error: { code: 404, message: "Not found" } }` |
+`@wooksjs/ws-client` uses the events `subscribe` and `unsubscribe` for its [subscriptions](./reconnect#subscribe). For the server they are ordinary events.
 
-## Custom Serialization
+## Which message gets what
 
-Both server and client support pluggable serialization for advanced use cases (e.g. MessagePack, CBOR):
+| Message | Without `id` | With `id` |
+|---|---|---|
+| the handler returns | nothing | the reply |
+| the handler throws a `WsError` | nothing | its code and message |
+| the handler throws another error | nothing, the error is logged | `500`, `Internal Error`, the error is logged |
+| no handler for event and path | nothing | `404`, `Not found` |
+| not JSON, or `event` or `path` is not a string | nothing | nothing |
+| arrives while [`onConnect`](./connections#when-a-connection-opens) is running | is handled afterwards | is handled afterwards |
+| arrives after the server has closed the connection | nothing | nothing |
+
+## Close codes
+
+| Code | When the server sends it |
+|---|---|
+| `1001` | the server stops (`Server shutting down`), or a client did not answer a ping (`Heartbeat timeout`, only [without an HTTP app](./connections#without-an-http-app)) |
+| `1008` | `onConnect` threw a `WsError` with 401 or 403, or the client sent [too much](./connections#when-a-connection-opens) before it was accepted |
+| `1009` | a message was larger than `maxMessageSize`, by default 1 MB (1,048,576 bytes) |
+| `1011` | `onConnect` threw another error |
+
+A server that refuses the upgrade answers with an [HTTP status](./connections#refuse-a-connection) instead.
+
+## Another format {#custom-serialization}
+
+Both sides can use another format, for example [MessagePack](https://msgpack.org), which is smaller than JSON and can hold bytes. Set the functions on both sides:
 
 ```ts
-// Server
+// server.ts
+import { decode, encode } from '@msgpack/msgpack'
+import { createHttpApp } from '@wooksjs/event-http'
+import { createWsApp, type WsClientMessage } from '@wooksjs/event-ws'
+
+const http = createHttpApp()
 const ws = createWsApp(http, {
-  messageParser: myDecode,
-  messageSerializer: myEncode,
-})
-
-// Client
-const client = createWsClient(url, {
-  messageParser: myDecode,
-  messageSerializer: myEncode,
+  messageParser: (raw) => decode(raw as Buffer) as WsClientMessage,
+  messageSerializer: (message) => Buffer.from(encode(message, { ignoreUndefined: true })),
 })
 ```
 
-Both sides must use the same serialization format.
+```ts
+// client.ts
+import { decode, encode } from '@msgpack/msgpack'
+import { createWsClient, type WsReplyMessage } from '@wooksjs/ws-client'
 
-A broadcast (`useWsServer().broadcast()`, `useWsRooms().broadcast()`) serializes its message **once** and sends the same frame to every open recipient, so the server serializer must not produce per-recipient output.
+const client = createWsClient('ws://localhost:3000/ws', {
+  messageParser: (raw) => decode(raw as ArrayBuffer) as WsReplyMessage,
+  messageSerializer: (message) => encode(message, { ignoreUndefined: true }),
+})
+```
+
+| | Parser gets | Serializer returns |
+|---|---|---|
+| Server | `Buffer`, or a string from a WebSocket engine other than `ws` | a string, or a `Buffer` for a binary frame |
+| Client | a string for a text frame, an `ArrayBuffer` for a binary one | a string, or an `ArrayBuffer` or `Uint8Array` for a binary frame |
+
+A message for which the parser throws is dropped without a reply. A broadcast is serialized once, and all clients get the same bytes.
+
+A [transport](./instances) between processes always uses JSON. So bytes inside `data` do not survive a broadcast to another process.
+
+## Next
+
+- [Handle messages](./handlers)
+- [Client](./client)

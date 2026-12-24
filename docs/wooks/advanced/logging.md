@@ -1,129 +1,117 @@
-# Logging in Wooks
+# Logging
 
-Wooks integrates with [`@prostojs/logger`](https://github.com/prostojs/logger) to provide a flexible and composable logging solution. Every event context has access to a `Logger` instance that supports standard log methods and configurable transports. By default, logs are written to the console with colorized output, but you can configure the logger to your exact requirements.
-
-## Configuring the Logger
-
-You can pass a configured logger instance when creating the Wooks application. The `logger` option accepts any `TConsoleBase`-compatible logger — an object with `error`, `warn`, `log`, `info`, `debug`, and `trace` methods. `ProstoLogger` is the recommended implementation; it lets you configure:
-
-- **Logging Level:** Determines which log messages are displayed (e.g., `fatal`, `error`, `warn`, `log`, `info`, `debug`, `trace`).
-- **Transports:** Functions that handle the output of log messages — write to the console, files, external services, etc. Without at least one transport, a `ProstoLogger` emits nothing.
-- **Topic:** The constructor's second argument — a label attached to the logger's messages.
-
-**Example (HTTP app):**
+`useLogger()` gives you the logger of the current event. You can call it in a handler and in every function the handler calls. The text you pass is the topic: it tells where a message comes from.
 
 ```ts
-import { createHttpApp } from '@wooksjs/event-http'
+import { createHttpApp, useLogger } from '@wooksjs/event-http'
+
+const app = createHttpApp()
+
+app.get('/orders/:id', () => {
+  useLogger('orders').info('Reading an order')
+  return { id: 1 }
+})
+
+app.listen(3000, () => app.getLogger('app').info('Server is up'))
+```
+
+```text
+2026-12-24 19:23:15 app › Server is up
+2026-12-24 19:23:20 orders › Reading an order
+```
+
+Outside of events, use `app.getLogger('topic')`. All adapters have it.
+
+## Levels
+
+A logger has a method for each level, from the most to the least important:
+
+| Method | `fatal` | `error` | `warn` | `log` | `info` | `debug` | `trace` |
+|---|---|---|---|---|---|---|---|
+| Level | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+
+The setting `level` is the last one that is written. The default logger has level `4`, so you see everything except `debug` and `trace`.
+
+The type of `useLogger()` has only `error`, `warn`, `info` and `debug`, because every logger has these.
+
+## Change the level or the output
+
+```bash
+npm install @prostojs/logger
+```
+
+```ts
+import { stripVTControlCharacters } from 'node:util'
 import { ProstoLogger } from '@prostojs/logger'
+import { createHttpApp } from '@wooksjs/event-http'
 
-const app = createHttpApp({
-  logger: new ProstoLogger(
-    {
-      level: 1, // Only fatal and error logs will show
-      transports: [(log) => console.log(`[${log.topic}][${log.type}] ${log.timestamp}`, ...log.messages)],
-    },
-    'my-app', // topic
-  ),
-})
+const plain = (_key: string, value: unknown) =>
+  typeof value === 'string' ? stripVTControlCharacters(value) : value
+
+const logger = new ProstoLogger(
+  {
+    level: 2, // only fatal, error and warn
+    transports: [(message) => console.log(JSON.stringify(message, plain))],
+  },
+  'shop', // the topic of messages that have none
+)
+
+const app = createHttpApp({ logger })
 ```
 
-**Example (CLI app):**
+A transport is a function that gets each message and writes it somewhere. This one writes a line of JSON, as most log services expect. `plain` removes the colours that Wooks uses in its own messages.
+
+```json
+{"topic":"orders","level":2,"type":"warn","messages":["Stock is low"],"timestamp":"2026-12-24T19:23:15.128Z"}
+```
+
+If you log an `Error` with a stack, its lines are in the field `stack`.
+
+For the usual coloured output with another level, use the transport `createConsoleTransort({ format: coloredConsole })` from the same package. The name really is spelled like this. A `ProstoLogger` without a transport writes nothing.
+
+### Use another logger
+
+`logger` can be any object with the methods `error`, `warn`, `log`, `info`, `debug` and `trace`, such as `console`. Topics are lost. Only `useLogger('topic')` keeps them, if the object has a method `createTopic(name)` that returns a logger.
+
+## More than one app
+
+The logger of `useLogger()` belongs to the [router](/wooks/shared-router), which several apps may share. The option `logger` of an app sets it only if this app is the first one. So with several apps, or with a `Wooks` of your own, set the logger there:
 
 ```ts
-import { createCliApp } from '@wooksjs/event-cli'
-import { coloredConsole, createConsoleTransort, ProstoLogger } from '@prostojs/logger'
+import { ProstoLogger } from '@prostojs/logger'
+import { createHttpApp } from '@wooksjs/event-http'
+import { createWfApp } from '@wooksjs/event-wf'
+import { Wooks } from 'wooks'
 
-const app = createCliApp({
-  logger: new ProstoLogger(
-    {
-      level: 4, // Show up to info level
-      transports: [createConsoleTransort({ format: coloredConsole })],
-    },
-    'my-cli', // topic
-  ),
-})
+const logger = new ProstoLogger({ level: 4, transports: [(m) => console.log(m.type, ...m.messages)] })
+
+const wooks = new Wooks({ logger })
+const http = createHttpApp({}, wooks)
+const workflows = createWfApp({}, wooks)
 ```
 
-The `logger` option works the same across all Wooks adapters.
+Now everything goes to `logger`: `useLogger()`, `app.getLogger()` and the messages of all apps.
 
-## Accessing the Logger
+::: warning The option of the app is not enough here
+With `createHttpApp({ logger }, new Wooks())`, only the messages of the HTTP app itself go to your logger. `useLogger()` still writes to the console.
+:::
 
-### Global Logger
+## Messages of Wooks
 
-You can retrieve a globally scoped logger from any Wooks application instance:
+The ones you are most likely to see:
 
-```ts
-const myLogger = app.getLogger('[my-custom-topic]')
+| Level | Message | When |
+|---|---|---|
+| `error` | `Uncaught route handler exception: GET /orders` | a handler threw something that is not an `HttpError`. The error is the second argument |
+| `error` | `Stream error` | a [stream](/webapp/streaming) that a handler returned has failed |
+| `error` | `Failed to send the response` | an answer has an [invalid header or cookie](/webapp/errors#unexpected-errors) |
+| `error` | `Upgrade handler error: GET /ws` | the same in a route for WebSocket connections |
+| `error` | `Uncaught WS handler error:` | the same in a WebSocket handler |
+| `error` | `Workflow cleanup failed` | a [cleanup of a workflow](/wf/observe) threw |
+| `warn` | `Route "…" is already registered by another app …` | see [Several apps in one process](/wooks/shared-router#the-warning) |
+| `warn` | `WF step "…" registered more than once …` | see [Steps](/wf/steps) |
+| `debug` | `404 Not found: GET /nope` | no route matched |
 
-myLogger.log('This is a log message')
-myLogger.error('This is an error message')
-```
+The messages about requests contain the path without the query, because a query may hold tokens. The path itself is written as it came, so do not put secrets into it.
 
-This global logger does not attach event-specific data, but inherits all global configurations, levels, and transports defined when creating the app.
-
-### Event Logger
-
-Inside any event handler, you can access a context-aware logger tied to the current event:
-
-```ts
-import { useLogger } from '@wooksjs/event-core'
-
-// Works in HTTP handlers, CLI handlers, workflow steps — any event type
-const logger = useLogger()
-
-logger.debug('debug message')
-logger.info('info message')
-logger.error('error message')
-```
-
-### Topic-Scoped Logger
-
-You can pass a topic string to `useLogger()` to create a child logger scoped to a specific area. The child logger inherits all configuration (level, transports) from the parent and prefixes its output with the topic:
-
-```ts
-import { useLogger } from '@wooksjs/event-core'
-
-const dbLogger = useLogger('db')
-dbLogger.info('Connection established')
-
-const authLogger = useLogger('auth')
-authLogger.warn('Token expired')
-```
-
-Under the hood this calls `logger.createTopic(topic)` on the context's logger. If the logger does not support `createTopic` (e.g. a plain console-style logger), the base logger is returned unchanged.
-
-**Key points:**
-
-- `useLogger()` returns a `Logger` instance associated with the current event context.
-- `useLogger('topic')` returns a child logger scoped to that topic.
-- You can also import `useLogger` from `'wooks'` — it is re-exported for convenience.
-
-## What Wooks Logs Itself
-
-Wooks writes its own messages to the logger you pass as `logger`, so your transports decide how they are formatted, filtered and where they go. In the HTTP adapter, messages about one request name its method and path without the query string, which can carry tokens:
-
-| Level   | Message                                          | When                                                                            |
-| ------- | ------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `error` | `Uncaught route handler exception: GET /orders`  | A handler throws something that is not an `HttpError`; the error is the 2nd argument |
-| `error` | `Upgrade handler error: GET /ws`                 | An `upgrade()` handler throws or rejects; the error is the 2nd argument         |
-| `debug` | `404 Not found: GET /nope`                       | No route matched                                                                |
-
-The path is logged as received: keep secrets out of path segments. To log more about a failed request, read it in your own handler or error handling with `useRequest()`.
-
-## Logging Levels and Methods
-
-`@prostojs/logger` supports multiple log levels, each corresponding to a method on the logger:
-
-- `fatal(message: unknown, ...args: unknown[])`
-- `error(message: unknown, ...args: unknown[])`
-- `warn(message: unknown, ...args: unknown[])`
-- `log(message: unknown, ...args: unknown[])`
-- `info(message: unknown, ...args: unknown[])`
-- `debug(message: unknown, ...args: unknown[])`
-- `trace(message: unknown, ...args: unknown[])`
-
-The `level` number controls which of these methods produce output — it is inclusive: messages with a level less than or equal to `level` are emitted. For instance, a level of `1` allows `fatal` (0) and `error` (1) logs only, while a level of `2` additionally allows `warn`.
-
-## Summary
-
-Wooks provides a convenient, integrated logging system through `@wooksjs/event-core` and `@prostojs/logger`. By configuring the logger globally, you gain control over which messages appear, where they're sent, and how they're formatted. The `useLogger()` wook gives you access to the event-scoped logger, while `app.getLogger()` provides a topic-scoped logger for application-level logging.
+A command-line app writes results and errors of commands directly to the terminal, not to the logger.

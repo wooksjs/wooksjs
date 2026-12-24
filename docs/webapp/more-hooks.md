@@ -1,116 +1,132 @@
-# Custom Composables
+# HTTP Composables of Your Own
 
-In this guide, we'll build custom composables for Wooks HTTP to demonstrate how to extend the framework with your own reusable logic.
+Three examples to start from. How `defineWook()` and `cached()` work is explained in [Write your own composables](/wooks/custom-composables).
 
-## Example: `useUserProfile`
+## The user who is logged in
 
-Let's create a composable that resolves the user profile from the Authorization header.
+`requireUser()` gives the user or refuses the request. The session is looked up once per request, however many functions ask.
 
 ```ts
-import { useAuthorization } from '@wooksjs/event-http'
-import { defineWook, cached } from '@wooksjs/event-core'
+// user.ts
+import { cached, current } from '@wooksjs/event-core'
+import { HttpError, useCookies } from '@wooksjs/event-http'
 
-interface TUser {
-    username: string
-    age: number
+interface User {
+  name: string
+  role: 'customer' | 'admin'
 }
 
-// Simulated database lookup
-function readUser(username: string): Promise<TUser> {
-    // Return the user profile from the database
-    return db.findUser(username)
-}
+// in a real app: your database
+const sessions = new Map<string, User>([['session-of-ada', { name: 'Ada', role: 'admin' }]])
 
-export const useUserProfile = defineWook((ctx) => {
-    const { basicCredentials } = useAuthorization(ctx)
-    const username = basicCredentials()?.username
-
-    return {
-        username,
-        userProfile: async () => {
-            if (!username) return null
-            return readUser(username)
-        },
-    }
+const userSlot = cached(async (ctx) => {
+  const id = useCookies(ctx).getCookie('session')
+  return id ? sessions.get(id) : undefined
 })
 
-// Usage in a handler
-app.get('/user', async () => {
-    const { username, userProfile } = useUserProfile()
-    console.log('username =', username)
-    const data = await userProfile()
-    return { user: data }
+export async function requireUser(role?: User['role'], ctx = current()) {
+  const user = await ctx.get(userSlot)
+  if (!user) throw new HttpError(401, 'Log in first')
+  if (role && user.role !== role) throw new HttpError(403, 'You may not do this')
+  return user
+}
+```
+
+```ts
+// app.ts
+import { createHttpApp } from '@wooksjs/event-http'
+import { requireUser } from './user.ts'
+
+const app = createHttpApp()
+
+app.get('/account', async () => {
+  const { name } = await requireUser()
+  return { name }
+})
+
+app.delete('/orders/:id', async () => {
+  await requireUser('admin')
+  // …
 })
 ```
 
-The `defineWook` wrapper ensures the factory function runs once per event context. Calling `useUserProfile()` multiple times in the same request returns the same cached object.
+::: warning
+- Call it at the beginning of each handler that needs it. A handler that forgets it is open to everybody.
+- Do not take a name from the request without a proof. `useAuthorization().basicCredentials()` only reads what the client has written: compare the password too.
+:::
 
-## Example: Custom Header Helper
+## Pages of a list
 
-Here's a composable that provides a getter/setter interface for a specific response header:
-
-```ts
-import { useResponse } from '@wooksjs/event-http'
-
-function useHeaderRef(name: string) {
-    const response = useResponse()
-
-    return {
-        get value(): string | undefined {
-            return response.getHeader(name) as string | undefined
-        },
-        set value(val: string | number) {
-            response.setHeader(name, val)
-        },
-    }
-}
-
-// Usage
-app.get('/test', () => {
-    const server = useHeaderRef('x-server')
-    server.value = 'My Awesome Server v1.0'
-    return 'ok'
-})
-// Response headers:
-// x-server: My Awesome Server v1.0
-```
-
-## Example: Request Timing
-
-A composable that tracks how long request processing takes:
+This composable reads `?page=2&size=50` and refuses what makes no sense:
 
 ```ts
 import { defineWook } from '@wooksjs/event-core'
-import { useResponse } from '@wooksjs/event-http'
+import { createHttpApp, HttpError, useUrlParams } from '@wooksjs/event-http'
 
-export const useRequestTiming = defineWook(() => {
-    const start = Date.now()
-    const response = useResponse()
-
-    return {
-        elapsed: () => Date.now() - start,
-        setTimingHeader: () => {
-            response.setHeader('x-response-time', `${Date.now() - start}ms`)
-        },
-    }
+export const usePaging = defineWook((ctx) => {
+  const query = useUrlParams(ctx).params()
+  const read = (name: string, fallback: number, max: number) => {
+    const value = Number(query.get(name) ?? fallback)
+    if (Number.isInteger(value) && value >= 1 && value <= max) return value
+    throw new HttpError(400, `${name} must be a number from 1 to ${max}`)
+  }
+  const page = read('page', 1, 10_000)
+  const size = read('size', 20, 100)
+  return { page, size, offset: (page - 1) * size }
 })
 
-// Usage
-app.get('/data', async () => {
-    const { setTimingHeader } = useRequestTiming()
-    const data = await fetchData()
-    setTimingHeader()
-    return data
+const app = createHttpApp()
+
+app.get('/orders', () => {
+  const { size, offset } = usePaging()
+  return { sql: `SELECT * FROM orders LIMIT ${size} OFFSET ${offset}` } // your query
 })
 ```
 
-Since `defineWook` caches per context, `Date.now()` captures the time when the composable is first accessed in the request, giving you accurate timing.
+## A header that many functions add to
 
-## HTTP Context Access
+Browsers show the header `Server-Timing` in their developer tools. Every function can measure its own part:
 
-Composable factories receive the event context as an argument (`ctx` above). Two `@wooksjs/event-http` exports help when you need the context explicitly:
+```ts
+import { defineWook } from '@wooksjs/event-core'
+import { createHttpApp, useResponse } from '@wooksjs/event-http'
+import { listOrders } from './orders.ts'
 
-- `useHttpContext()` — returns the current HTTP event context (`EventContext`).
-- `httpKind` — the HTTP event-kind definition; its `keys` (`req`, `response`, `requestLimits`) address the slots seeded into every HTTP context, e.g. `ctx.get(httpKind.keys.req)`.
+export const useTiming = defineWook((ctx) => {
+  const response = useResponse(ctx)
+  const parts: string[] = []
+  return {
+    async measure<T>(name: string, work: () => Promise<T>) {
+      const start = performance.now()
+      try {
+        return await work()
+      } finally {
+        parts.push(`${name};dur=${(performance.now() - start).toFixed(1)}`)
+        response.setHeader('server-timing', parts.join(', '))
+      }
+    },
+  }
+})
 
-For creating HTTP contexts manually (e.g. in a custom adapter), see [Custom Wooks Adapter](/wooks/advanced/wooks-adapter).
+const app = createHttpApp()
+
+app.get('/orders', () => useTiming().measure('db', () => listOrders(1)))
+// server-timing: db;dur=12.4
+```
+
+## The request itself {#http-context-access}
+
+The composables of `@wooksjs/event-http` cover what is in a request. If you need its [event context](/wooks/advanced/wooks-context), `current()` gives it, and so does `useHttpContext()`. The values that every HTTP event starts with are in `httpKind.keys`:
+
+| Key | |
+|---|---|
+| `httpKind.keys.req` | the `IncomingMessage` of Node.js, the same as `useRequest().raw` |
+| `httpKind.keys.response` | the [response](./composables/response). `undefined` for the request that opens a WebSocket |
+| `httpKind.keys.requestLimits` | the [body limits](./body-limits) of the app |
+
+To find out whether your code runs in an HTTP event, ask `ctx.has(httpKind.keys.req)`. In a [child event](/wooks/child-events) of a request it is `true` too, because it sees its parent: in a WebSocket message, or in a workflow to which you have passed the request.
+
+## Next
+
+- [Testing](./testing#one-composable)
+- [Child events](/wooks/child-events)

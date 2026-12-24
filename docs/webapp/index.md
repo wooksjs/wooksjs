@@ -1,104 +1,80 @@
-# Get Started with Web App
+# HTTP
 
-::: info
-Learn more about Wooks to understand its philosophy and advantages:
-
-- [What is Wooks?](/wooks/what)
-- [Why Wooks?](/wooks/why)
-- [Comparison with Express, Fastify, and h3](/webapp/comparison)
-:::
-
-Or you can get hands-on with the HTTP flavor of Wooks right now.
-
-## Installation
+`@wooksjs/event-http` is an HTTP server for Node.js. A handler is a function without parameters: it returns the answer, and it gets what it needs from the request by calling composables.
 
 ```bash
-npm install @wooksjs/event-http
+npm install @wooksjs/event-http @wooksjs/http-body
 ```
 
-This gives you access to the Wooks core library and the HTTP adapter, which provides a simple, Express-like API for creating HTTP servers while leveraging Wooks’ composable and context-driven patterns.
+```ts
+import { createHttpApp, HttpError, useRouteParams } from '@wooksjs/event-http'
+import { useBody } from '@wooksjs/http-body'
 
-## Creating Your First "Hello World" App
-
-In this example, we’ll create an HTTP server that responds to `GET /hello/:name` with a personalized greeting.
-
-**Example:**  
-```js
-import { createHttpApp, useRouteParams } from '@wooksjs/event-http'
-
+const orders = new Map([['1', { product: 'Keyboard', quantity: 2 }]])
 const app = createHttpApp()
 
-// Register a route handler using the GET method shortcut:
-app.get('hello/:name', () => `Hello ${useRouteParams().get('name')}!`)
-
-// Start the server on port 3000
-app.listen(3000, () => {
-    // Use the built-in logger to print a startup message
-    app.getLogger('[App]').log('Wooks Server is up on port 3000')
+app.get('/orders/:id', () => {
+  const order = orders.get(useRouteParams<{ id: string }>().get('id'))
+  if (!order) throw new HttpError(404, 'Order not found')
+  return order // 200, application/json
 })
+
+app.post('/orders', async () => {
+  const order = await useBody().parseBody<{ product: string; quantity: number }>()
+  const id = String(orders.size + 1)
+  orders.set(id, order)
+  return { id, ...order } // 201
+})
+
+await app.listen(3000)
 ```
 
-**Test It:**
-```bash
-curl http://localhost:3000/hello/World
-# Hello World!
-```
+The body is parsed only when a handler calls `parseBody()`. A request that is refused before that costs no parsing.
 
-## Using Node’s `http` Server Directly
+If you have not used Wooks before, start with the [Quick Start](/wooks/quick-start). It also sets up a project into which you can paste the examples of these pages.
 
-You can create http(s) server manually and pass the server callback from the Wooks HTTP app.
-Use `getServerCb()` to plug Wooks into an `http` server of your own.
+[Routing](./routing): paths with parameters and wildcards, which route wins, `HEAD` and `OPTIONS`.
 
-**Example:**  
-```js
-import { createHttpApp, useRouteParams } from '@wooksjs/event-http'
-import http from 'http'  // [!code ++]
+## Read the request
 
-const app = createHttpApp()
+- [Read the request](./composables/request): `useRequest()`, `useHeaders()`, `useUrlParams()`, `useAuthorization()`, `useAccept()`.
+- [Cookies](./cookies): `useCookies()`, and how to set and delete a cookie.
+- [Parse the body](./body): `useBody()` for JSON, forms and text.
+- [File uploads](./uploads): save files without holding them in memory.
+- [Body limits](./body-limits): how large a body may be, and what the client gets when it is larger.
+- [Behind a proxy](./proxy-trust): the address of the client, the protocol and the host.
+- [How the client is found](./client-address): the rules behind it.
+- [Locale](./locale): the language of a request, and error messages in it.
 
-app.get('hello/:name', () => `Hello ${useRouteParams().get('name')}!`)
+## Answer
 
-const server = http.createServer(app.getServerCb()) // [!code ++]
-server.listen(3000, () => { // [!code ++]
-app.listen(3000, () => {    // [!code --]
-    console.log('Wooks Server is up on port 3000')
-}) 
-```
+- [Send a response](./composables/response): what a handler can return, `useResponse()`, status, headers.
+- [Errors](./errors): `HttpError`, error codes, one place to change every error.
+- [CORS and security headers](./headers): headers for every answer, calls from other origins.
+- [Caching and 304](./caching): `Cache-Control`, `ETag`, `Vary`.
+- [Refuse a stale write](./lost-updates): two people change the same thing.
+- [Serialize a large answer once](./prerendered-json): `prerenderJson()`.
+- [Streams, server-sent events and the raw response](./streaming): also `onClose()`, to clean up after an answer.
+- [Compression](./compression): brotli and gzip.
+- [Static files](./static): `@wooksjs/http-static`.
+- [Proxy requests](./proxy): `@wooksjs/http-proxy`.
 
-**Test It:**
-```bash
-curl http://localhost:3000/hello/Wooks
-# Hello Wooks!
-```
+## Use it from code
 
-When you create the server yourself, call `app.attachServer(server)` so that `app.close()` can stop it. `app.getServer()` returns the attached (or `listen()`-created) `http.Server`, and `await app.close()` shuts it down gracefully.
+- [Call routes in process](./fetch): `app.request()` without a network, for example while a page is rendered.
+- [Your own server, Vite and SSR](./custom-server): put the app into a server that you create.
+- [Give a child event its own body](./child-body): run one handler for many payloads.
+- [Testing](./testing): whole requests, or one composable alone.
+- [HTTP composables of your own](./more-hooks): examples such as the current user.
 
-## AI Agent Skills
+## Other servers
 
-Wooks provides a unified skill for AI coding agents (Claude Code, Cursor, Windsurf, Codex, etc.) that covers all packages with progressive-disclosure reference docs.
+- [Inside Express, Fastify or h3](./integrations/): use Wooks in an app that you already have.
+- [Comparison](./comparison): how Wooks differs from them, and where they are better.
 
-```bash
-npx skills add wooksjs/wooksjs
-```
+## Reference
 
-Learn more about AI agent skills at [skills.sh](https://skills.sh).
+- [HTTP API](./api): all options and exports.
+- [Benchmarks](/benchmarks/wooks-http)
 
-## What Each Page Covers
-
-- [Introduction](/webapp/introduction) — What `@wooksjs/event-http` gives you at a glance.
-- [Comparison](/webapp/comparison) — Concrete differences vs Express, Fastify, and h3.
-- [Routing](/webapp/routing) — Route registration, parametric routes, wildcards, path builders.
-- [Request Composables](/webapp/composables/request) — Headers, query params, cookies, authorization, client IP, body limits.
-- [Behind a Proxy](/webapp/proxy-trust) — `trustProxy`: client IP, protocol and host behind reverse proxies.
-- [Locale](/webapp/locale) — Per-request locale (`useLocale`), `Accept-Language` negotiation, translating error bodies.
-- [Response Composables](/webapp/composables/response) — Status, headers, cookies, cache control, conditional GET, error responses.
-- [Body Parser](/webapp/body) — Parsing JSON, form data, and more with `@wooksjs/http-body`.
-- [Proxy Requests](/webapp/proxy) — Reverse proxying with `@wooksjs/http-proxy`.
-- [Serve Static](/webapp/static) — Static file serving with `@wooksjs/http-static`.
-- [Programmatic Fetch](/webapp/fetch) — Call your routes in-process with `app.fetch()` / `app.request()`; wrap SSR renders in a request context with `withHttpContext()`.
-- [Testing](/webapp/testing) — Integration tests via `app.request()` and unit tests via `prepareTestHttpContext()`.
-- [Context and Hooks](/webapp/more-hooks) — Build your own composables with `defineWook`.
-- [Framework Integrations](/webapp/integrations/) — Run Wooks inside Express, Fastify, or h3.
-- [Logging](/webapp/logging) — Event loggers and logger configuration.
-
-Once comfortable with HTTP, consider exploring the CLI or Workflow flavors for broader event-driven architectures.
+If you want controllers and dependency injection on top of this, look at [Moost](https://moost.org).

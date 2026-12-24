@@ -1,322 +1,133 @@
-# Client Guide
+# Client
 
-`@wooksjs/ws-client` is a structured WebSocket client for browsers and Node.js. It provides RPC calls with automatic correlation, fire-and-forget messaging, push listeners with path matching, subscriptions with auto-resubscribe, and reconnection with backoff.
-
-Zero runtime dependencies. Uses native `WebSocket` in browsers.
-
-[[toc]]
-
-## Installation
+`@wooksjs/ws-client` connects a page or a Node.js program to your server. It has no dependencies.
 
 ```bash
 npm install @wooksjs/ws-client
 ```
 
-Node.js 22+ and browsers need nothing extra. For Node.js < 22, also install the `ws` package:
-
-```bash
-npm install @wooksjs/ws-client ws
-```
-
-## Creating a Client
-
-### Browser
-
 ```ts
 import { createWsClient } from '@wooksjs/ws-client'
 
-const client = createWsClient('ws://localhost:3000/ws', {
-  reconnect: true,
-  rpcTimeout: 5000,
+const room = '/chat/general'
+const client = createWsClient('ws://localhost:3000/ws', { reconnect: true })
+
+client.on<{ text: string }>('said', room, ({ data }) => {
+  console.log(data.text)
 })
-```
 
-### Node.js
-
-Node.js 22+ has a native global `WebSocket` — the browser example above works as-is. On Node.js < 22, expose the `ws` package as a global polyfill before creating the client:
-
-```ts
-import WebSocket from 'ws'
-import { createWsClient } from '@wooksjs/ws-client'
-
-globalThis.WebSocket ??= WebSocket as any
-
-const client = createWsClient('ws://localhost:3000/ws', {
-  rpcTimeout: 5000,
-})
-```
-
-### Options
-
-```ts
-interface WsClientOptions {
-  protocols?: string | string[]                // WebSocket subprotocols
-  reconnect?: boolean | WsClientReconnectOptions  // Enable reconnection
-  rpcTimeout?: number                          // Timeout for call() in ms (default: 10000)
-  messageParser?: (raw: string) => any         // Custom deserializer (default: JSON.parse)
-  messageSerializer?: (msg: any) => string     // Custom serializer (default: JSON.stringify)
-}
-```
-
-## Sending Messages
-
-### Fire-and-forget: `send()`
-
-Send a message without expecting a reply. The server handler's return value is ignored.
-
-```ts
-client.send('message', '/chat/general', { text: 'Hello!' })
-```
-
-Wire frame: `{ event: "message", path: "/chat/general", data: { text: "Hello!" } }`
-
-When disconnected with reconnect enabled, messages are **queued** and sent when the connection reopens. Without reconnect, they are silently dropped.
-
-### RPC: `call()`
-
-Send a message and wait for the server's reply. Returns a typed Promise.
-
-```ts
-const result = await client.call<{ joined: boolean }>('join', '/chat/general', { name: 'Alice' })
-console.log(result.joined) // → true
-```
-
-Wire frame: `{ event: "join", path: "/chat/general", data: { name: "Alice" }, id: 1 }`
-
-The client auto-generates an incrementing numeric `id`. The server matches the reply by this ID.
-
-#### Error handling
-
-`call()` rejects with `WsClientError` in these cases:
-
-| Scenario | Error code |
-|----------|-----------|
-| Not connected when called | 503 |
-| Connection lost while waiting for reply | 503 |
-| `client.close()` called while waiting | 503 |
-| Timeout (`rpcTimeout` exceeded) | 408 |
-| Server sent an error reply | Server's error code |
-
-When `data` cannot be serialized (e.g. it contains a `BigInt`), `call()` rejects with the serializer's error.
-
-```ts
-import { WsClientError } from '@wooksjs/ws-client'
-
-try {
-  await client.call('join', '/chat/general', { name: 'Alice' })
-} catch (err) {
-  if (err instanceof WsClientError) {
-    if (err.code === 409) console.log('Name already taken')
-    if (err.code === 408) console.log('Request timed out')
+client.onOpen(async () => {
+  try {
+    await client.call('join', room) // after every reconnect too
+  } catch (error) {
+    console.error('Could not join', error)
   }
+})
+
+export function say(text: string) {
+  return client.call('say', room, { text })
 }
 ```
 
-## Listening for Push Messages
+The address is the [upgrade route](./connections) of the server. The path in each call is that of the [message handler](./handlers). On a page that is loaded over HTTPS, use `wss://`.
 
-### `on()`
-
-Register a handler for server-initiated push messages. Returns an unregister function.
-
-```ts
-const off = client.on('message', '/chat/general', ({ event, path, params, data }) => {
-  console.log(`${data.from}: ${data.text}`)
-})
-
-// Later: stop listening
-off()
-```
-
-#### Handler signature
+::: details Node.js before version 22
+There is no `WebSocket` in these versions. Take the one of the package `ws`:
 
 ```ts
-interface WsClientPushEvent<T> {
-  event: string                    // Event type from server
-  path: string                     // Concrete path from server
-  params: Record<string, string>   // Route params extracted by server (e.g. { room: 'general' })
-  data: T                          // Payload
-}
+import { WebSocket } from 'ws'
+import { createWsClient } from '@wooksjs/ws-client'
+
+globalThis.WebSocket ??= WebSocket as never
+
+const client = createWsClient('ws://localhost:3000/ws')
 ```
+:::
 
-Route params are extracted by the **server** router and included in the push message. The client does not parse them.
+## Send and wait
 
-#### Path matching
-
-**Exact match** — O(1) lookup:
-
-```ts
-client.on('message', '/chat/general', handler)
-// Matches: /chat/general
-// Ignores: /chat/random, /chat/general/sub
-```
-
-**Wildcard suffix** — prefix matching:
-
-```ts
-client.on('message', '/chat/*', handler)
-// Matches: /chat/general, /chat/random, /chat/general/sub
-// Ignores: /users/42
-```
-
-Both exact and wildcard listeners fire if they match the same message. Multiple handlers for the same pattern are all called.
-
-## Subscriptions
-
-### `subscribe()`
-
-Subscribe to a path with server acknowledgment and automatic resubscribe on reconnect.
-
-```ts
-const unsub = await client.subscribe('/notifications')
-
-// Later: unsubscribe
-unsub()
-```
-
-Under the hood:
-1. Sends `{ event: "subscribe", path: "/notifications", id: N }` (RPC)
-2. Waits for server acknowledgment
-3. Tracks the subscription for auto-resubscribe after reconnect
-4. Returns an unsubscribe function that sends `{ event: "unsubscribe", path: "/notifications" }` (fire-and-forget) and removes the tracking
-
-A path can be subscribed to several times, e.g. by independent components. Each `subscribe()` returns its own unsubscribe function: the path stays subscribed, and is resubscribed on reconnect, until the last one is called. Only then is `unsubscribe` sent. After a reconnect the client sends the `data` of the latest successful `subscribe()`.
-
-You still need `on()` to handle the push messages that arrive on the subscribed path.
-
-## Lifecycle Events
-
-All lifecycle handlers return an unregister function. Multiple handlers can be registered for each event, and a handler may unregister itself or others while running.
-
-### onOpen
-
-Fires when the connection opens, including after reconnect.
-
-```ts
-const off = client.onOpen(() => {
-  console.log('Connected!')
-})
-```
-
-After reconnect: queued messages are flushed first, then subscriptions are resubscribed, then `onOpen` fires.
-
-### onClose
-
-Fires on every close, including before reconnect attempts.
-
-```ts
-client.onClose((code, reason) => {
-  console.log(`Disconnected: ${code} ${reason}`)
-})
-```
-
-### onError
-
-Fires on WebSocket error events.
-
-```ts
-client.onError((error) => {
-  console.error('WebSocket error:', error)
-})
-```
-
-### onReconnect
-
-Fires before each reconnection attempt, after the backoff delay.
-
-```ts
-client.onReconnect((attempt) => {
-  console.log(`Reconnecting... attempt ${attempt}`)
-})
-```
-
-## Closing
-
-```ts
-client.close()
-```
-
-Closes the WebSocket with code 1000. Permanently disables reconnection. Rejects all pending RPCs with `WsClientError(503, 'Connection closed')`. Clears the message queue.
-
-## Reconnection
-
-Enable reconnection to automatically recover from dropped connections:
-
-```ts
-const client = createWsClient(url, {
-  reconnect: true, // uses defaults
-})
-
-// Or with custom options:
-const client = createWsClient(url, {
-  reconnect: {
-    enabled: true,
-    maxRetries: 10,          // default: Infinity
-    baseDelay: 1000,         // ms, default: 1000
-    maxDelay: 30000,         // ms, default: 30000
-    backoff: 'exponential',  // 'exponential' | 'linear', default: 'exponential'
-  },
-})
-```
-
-### Backoff
-
-- **Exponential** (default): `min(baseDelay × 2^attempt, maxDelay)` → 1s, 2s, 4s, 8s, 16s, 30s, 30s, ...
-- **Linear**: `min(baseDelay × (attempt + 1), maxDelay)` → 1s, 2s, 3s, 4s, ...
-
-### What happens on unexpected close
-
-1. All pending RPCs are rejected (code 503, "Connection lost")
-2. `onClose` handlers fire
-3. After backoff delay: `onReconnect` handlers fire, new WebSocket is created
-4. On successful open: queued messages are flushed, subscriptions are resubscribed, `onOpen` fires
-
-### Re-joining rooms after reconnect
-
-Reconnection restores the WebSocket connection and resubscribes `subscribe()` calls, but it does not automatically re-join rooms. Handle this in `onOpen`:
-
-```ts
-client.onOpen(() => {
-  // Re-join the room after reconnect
-  client.call('join', `/chat/${currentRoom}`, { name: myName })
-})
-```
-
-## Complete Example
+`call(event, path, data?)` sends a message and gives you what the handler returns:
 
 ```ts
 import { createWsClient, WsClientError } from '@wooksjs/ws-client'
 
-const client = createWsClient('ws://localhost:3000/ws', {
-  reconnect: true,
-  rpcTimeout: 5000,
-})
+const client = createWsClient('ws://localhost:3000/ws')
 
-// Wait for connection
-await new Promise<void>(resolve => client.onOpen(resolve))
-
-// Join a room (RPC)
-try {
-  await client.call('join', '/chat/general', { name: 'Alice' })
-} catch (err) {
-  if (err instanceof WsClientError && err.code === 409) {
-    console.log('Name taken, try another')
+export async function rename(name: string) {
+  try {
+    const { saved } = await client.call<{ saved: boolean }>('rename', '/me', { name })
+    return saved
+  } catch (error) {
+    if (error instanceof WsClientError && error.code === 409) return false // the name is taken
+    throw error
   }
-  throw err
 }
-
-// Listen for messages
-client.on('message', '/chat/general', ({ data }) => {
-  console.log(`${data.from}: ${data.text}`)
-})
-
-client.on('system', '/chat/general', ({ data }) => {
-  console.log(`[system] ${data.text}`)
-})
-
-// Send a message (fire-and-forget)
-client.send('message', '/chat/general', { text: 'Hello everyone!' })
-
-// Leave and close
-await client.call('leave', '/chat/general')
-client.close()
 ```
+
+It rejects with a `WsClientError`, which has a `code` and a `message`:
+
+| `code` | Reason |
+|---|---|
+| `503` | there is no connection, or it was lost or closed while waiting |
+| `408` | no reply in time: 10 seconds, or `rpcTimeout` in milliseconds. The handler may have run anyway |
+| any other | the [error](./handlers#what-the-client-gets) of the handler. `404`: no handler fits |
+
+If `data` cannot be turned into JSON, it rejects with the error of `JSON.stringify()`.
+
+::: warning Wait for `onOpen`
+`createWsClient()` returns before the connection is there, and `call()` never waits for it: it fails at once with `503 Not connected`. Make the first call in `onOpen`.
+:::
+
+## Send without waiting
+
+`send(event, path, data?)` returns nothing, and you do not learn about an error. Without a connection, the message is lost. With `reconnect` it waits until there is one.
+
+## Listen
+
+`on(event, path, handler)` runs the handler for each push of the server. The handler gets `{ event, path, params, data }`. `params` are the parameters of the path that the server has found, `{}` if there are none.
+
+A path that ends with `*` stands for all paths that begin like this:
+
+```ts
+import { createWsClient } from '@wooksjs/ws-client'
+
+const client = createWsClient('ws://localhost:3000/ws')
+
+const stop = client.on<{ text: string }>('said', '/chat/*', ({ params, data }) => {
+  console.log(`${params.room}: ${data.text}`)
+})
+
+// later
+stop()
+```
+
+All handlers that fit are called, those with `*` and those without.
+
+`on()` only listens. It does not tell the server anything: to get the messages of a room, the client must [join](./rooms) or [subscribe](./reconnect#subscribe).
+
+## Know the state of the connection
+
+| Method | The handler runs |
+|---|---|
+| `onOpen(() => …)` | when the connection is open, also after each reconnect |
+| `onClose((code, reason) => …)` | each time a connection ends or could not be opened |
+| `onError((event) => …)` | when the browser reports an error. It does not tell the cause |
+| `onReconnect((attempt) => …)` | before each new try. `attempt` begins at 1 |
+
+You can add several handlers. Each method returns a function that removes the handler.
+
+If the server refuses the client, `onClose` gets the code `1006` without a reason. A code such as `1008` comes from the server, see [Accept and close connections](./connections).
+
+## Close
+
+`client.close()` ends the connection for good. Calls that wait are rejected with `503`, and messages that wait to be sent are dropped. To connect again, create a new client.
+
+## Reconnection
+
+With `reconnect: true`, the client connects again by itself after a loss. The waiting times and what you have to do again are on the page [Reconnect and subscribe](./reconnect).
+
+## Next
+
+- [Reconnect and subscribe](./reconnect)
+- [Log in users](./login): connect as a logged-in user.
+- [All options](./api#createwsclient)

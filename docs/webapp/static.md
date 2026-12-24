@@ -1,81 +1,124 @@
-# Serve Static
+# Static Files
 
-The `@wooksjs/http-static` package provides the serveFile function,
-which allows you to serve static files in Wooks HTTP.
-It returns a readable stream from the file system.
-
-Features:
-
--   Returns a readable stream
--   Prepares all the neccessary response headers (like content-length, content-type etc)
--   Can handle etag
--   Can handle ranges
-
-## Installation
-
-To use the static file serving functionality, you need to install the `@wooksjs/http-static` package:
+`serveFile()` sends a file from the disk. It sets the content type, lets the browser keep a copy, and can send a part of a file, so that videos can be skipped and downloads resumed.
 
 ```bash
 npm install @wooksjs/http-static
 ```
 
-## Usage
+```ts
+import { createHttpApp, useRouteParams } from '@wooksjs/event-http'
+import { serveFile } from '@wooksjs/http-static'
 
-Once installed, you can import the `serveFile` function and use it in your Wooks application.
+const app = createHttpApp()
 
-Example:
+function sendFile() {
+  const path = useRouteParams<{ '*': string }>().get('*')
+  return serveFile(path, {
+    baseDir: './public',
+    cacheControl: { public: true, maxAge: '10m' },
+  })
+}
 
-```js
-import { serveFile } from '@wooksjs/http-static';
-
-app.get('static/file.txt', () => {
-    // ...
-    return serveFile('file.txt', { baseDir: 'public' });
-});
+app.get('/static/*', sendFile)
+app.head('/static/*', sendFile)
 ```
 
-The `serveFile` function takes the file path as the first argument and accepts an optional
-options object as the second argument. It returns a readable stream of the file content (an empty string for an empty file).
+`GET /static/img/logo.svg` sends `./public/img/logo.svg`. A file that does not exist is a `404`. The second route answers `HEAD` requests, which [no route does by itself](./routing).
+
+::: danger Everything in `baseDir` is public
+- Always set `baseDir`, to a folder that contains nothing else. Without it, files come from the folder in which you started the process, with your `package.json`, your source code and your `.env`.
+- Files whose names begin with a dot are sent like all others.
+- Symbolic links are followed, even out of `baseDir`.
+:::
+
+A path that leaves `baseDir`, such as `../package.json`, is refused with a `403`.
 
 ## Options
 
-The `options` object allows you to customize the behavior of the file serving. It provides the following properties:
+| Option | Default | Meaning |
+|---|---|---|
+| `baseDir` | the folder where the process was started | The folder with the files |
+| `index` | none | The file to send for a folder, for example `'index.html'` |
+| `defaultExt` | none | The extension to try when the path has none and does not exist. With `'html'`, `/about` sends `about.html` |
+| `listDirectory` | `false` | Show the content of a folder as a page, dot files too. It wins over `index` |
+| `cacheControl` | none | [`Cache-Control`](./caching#cache-control) as an object, for example `{ public: true, maxAge: '1d' }` |
+| `expires`, `pragmaNoCache` | none | The older headers for caches |
+| `headers` | none | More headers, as an object. They replace the ones that `serveFile()` sets, for example `Content-Type`, but not `Content-Length` and `Content-Range` |
+| `allowDotDot` | `false` | Allow paths that leave `baseDir`. Never turn it on for a path that comes from a request |
 
--   `headers`: A `Record<string, string>` of additional response headers to set, in any casing; they replace the computed ones (e.g. `Content-Type`), except `Content-Length` and `Content-Range`, which always describe the bytes sent.
--   `cacheControl`: An object of Cache-Control directives (e.g. `{ maxAge: '10m', public: true }`); `maxAge`/`sMaxage` accept seconds or time strings.
--   `expires`: The Expires header value to specify the expiration date/time of the file.
--   `pragmaNoCache`: A boolean value indicating whether to add the Pragma: no-cache header.
--   `baseDir`: The base directory path for resolving the file path (a leading slash in the file path makes no difference). Defaults to the process working directory (`process.cwd()`); it is also the boundary for the path-traversal check.
--   `defaultExt`: The default file extension appended when the path has none (e.g. `defaultExt: 'html'` serves `about` as `about.html`). The fallback is tried once, then cleared, so it does not recurse indefinitely.
--   `listDirectory`: A boolean value indicating whether to render an HTML directory listing when the path is a directory. Entries that cannot be read (a broken link) are left out.
--   `index`: The filename of the index file to automatically serve when the path is a directory (e.g. `'index.html'`). If the URL has no trailing slash, the request is first redirected (`302`) to add one, keeping the query.
--   `allowDotDot`: When `true`, allows `../` parent-directory traversal in the requested path. **Defaults to `false`** — leave it off unless you fully control the input, as enabling it lets a crafted path escape `baseDir`.
+A folder without `index` or `listDirectory` is a `404`.
 
-::: warning Path traversal
-With the default `allowDotDot: false`, any path that resolves outside `baseDir` is rejected with a `403` before touching the filesystem — `../` segments that stay inside `baseDir` are still allowed. Only enable `allowDotDot` for trusted, server-controlled paths — never for a segment taken straight from the URL (`get('*')`).
-:::
+`Content-Type` has no charset, and a type that is not known is `application/octet-stream`. If your pages do not declare their encoding themselves, set it with `headers`.
 
-## Built-in file server example:
+## A site with a start page
 
-Here's an example of using the `serveFile` function to create a built-in file server:
+`*` needs at least one character, so `/*` does not match `/`. With `/*?` the rest is optional, and then the parameter can be missing:
 
-```js
-import { useRouteParams } from '@wooksjs/event-http';
-import { serveFile } from '@wooksjs/http-static';
+```ts
+import { createHttpApp, useRouteParams } from '@wooksjs/event-http'
+import { serveFile } from '@wooksjs/http-static'
 
-app.get('static/*', () => {
-    const { get } = useRouteParams();
-    return serveFile(get('*'), { cacheControl: { maxAge: '10m' } });
-});
+const app = createHttpApp()
+
+app.get('/api/orders', () => [{ id: 1 }])
+
+app.get('/*?', () => {
+  const path = useRouteParams<{ '*'?: string }>().get('*') ?? ''
+  return serveFile(path, { baseDir: './site', index: 'index.html', defaultExt: 'html' })
+})
 ```
 
-See the [Cache Control documentation](./composables/response.md#cache-control) for details on configuring cache directives.
+`/` sends `site/index.html`, and `/about` sends `site/about.html`. Routes with a longer path, such as `/api/orders`, [come first](./routing#which-route-wins).
 
-## Conditional Requests & Ranges
+When the address of a folder has no slash at its end, the client is redirected to the one with a slash. Otherwise relative links in the page would be wrong.
 
-`serveFile` handles HTTP caching and partial transfers automatically — you don't wire anything up:
+## A file for some users only
 
--   **ETag / Last-Modified.** Every file response gets an `ETag` (derived from inode, size, and mtime) and a `Last-Modified` header. On the next request the browser sends `If-None-Match` / `If-Modified-Since`; when the file is unchanged, `serveFile` responds **`304 Not Modified`** with no body. The rules are the same as for every response ([Conditional GET](./composables/response.md#conditional-get-304)): weak `If-None-Match` comparison with lists and `*`, a strict HTTP-date for `If-Modified-Since` compared at whole seconds, and preconditions checked before `Range`. The `304` carries `ETag`, `Last-Modified` and your cache headers. `If-Match` (strong comparison) and `If-Unmodified-Since` are checked first: a stale one answers `412 Precondition Failed` for any method. A `412` or `416` is an error response: it carries `Cache-Control: no-store` instead of your cache options, so caches never keep it. For a method other than GET/HEAD (when `serveFile` is mounted with `app.all`), a matching `If-None-Match` also answers `412`.
--   **Range requests.** For a GET with a `Range` header, `serveFile` streams only the requested byte range with **`206 Partial Content`** and a `Content-Range` header: `bytes=a-b`, `bytes=a-` and the suffix form `bytes=-n` (the last n bytes). A range starting past the end (or `bytes=-0`, or any range on an empty file) answers `416` with `Content-Range: bytes */<size>`. The unit is case-insensitive (`BYTES=0-1` works). Several ranges, another unit, or invalid syntax are ignored and the whole file is sent (`200`), as RFC 9110 allows. Other methods, HEAD included, ignore `Range`. An `If-Range` header is honored with strong comparison: the range is sent only when it names this exact `ETag` (a weak `W/` tag never matches) or the exact `Last-Modified` date of a file not modified within the current second (a date is weak while another change in that second would carry it); otherwise the full file is sent, whatever the `Range` says. Every file response advertises `Accept-Ranges: bytes`.
+A file route is a route like any other: check first, then send. `Content-Disposition` makes the browser save the file under a name that you choose. In `headers` it is sent only with the file, not with a `404`.
 
-These make `serveFile` suitable for large downloads, video/audio seeking, and resumable transfers without extra configuration.
+```ts
+import { createHttpApp, useRouteParams } from '@wooksjs/event-http'
+import { serveFile } from '@wooksjs/http-static'
+import { requireUser } from './user.ts'
+
+const app = createHttpApp()
+
+app.get('/invoices/:id(\\d+)', async () => {
+  await requireUser() // throws a 401
+  const { id } = useRouteParams<{ id: string }>().params
+  return serveFile(`${id}.pdf`, {
+    baseDir: './invoices',
+    cacheControl: { private: true, noCache: true },
+    headers: { 'content-disposition': `attachment; filename="invoice-${id}.pdf"` },
+  })
+})
+```
+
+## Caching and ranges {#conditional-requests-ranges}
+
+Each file has an `ETag` and a `Last-Modified`. If the browser has the current version, the answer is a [`304`](./caching#conditional-get-304) without a body. With `maxAge` in `cacheControl`, the browser does not even ask during that time.
+
+::: warning Several servers
+The `ETag` is made of the number of the file on its disk, its size and its date. Copies of a file on two servers have different tags, so a browser that changes from one to the other loads the file again.
+:::
+
+For a `GET` with a `Range` header, only that part is read and sent:
+
+| `Range` | Answer |
+|---|---|
+| `bytes=0-99`, `bytes=100-`, `bytes=-50` (the last 50 bytes) | `206` with this part and `Content-Range` |
+| begins after the end of the file, `bytes=-0`, or any range of an empty file | `416` with the size in `Content-Range` |
+| several ranges, another unit, not valid | the whole file, `200` |
+
+- With `If-Range`, the part is sent only if the file has not changed, otherwise the whole file. It takes the exact `ETag` or the exact date of `Last-Modified`.
+- `304` and `412` are decided before the range.
+- The errors `404`, `412` and `416` are never cached, whatever `cacheControl` says.
+
+Files are streams, so they are not [compressed](./compression). For a busy site, let a proxy or a CDN do that.
+
+## Next
+
+- [Caching and 304](./caching)
+- [File uploads](./uploads)
+- [Security headers](./headers)

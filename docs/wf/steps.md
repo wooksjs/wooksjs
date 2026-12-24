@@ -1,195 +1,130 @@
 # Steps
 
-A step is a named, reusable unit of work. You define steps once and reference them by id inside [flows](/wf/flows).
-
-[[toc]]
-
-## Defining a Step
+A step is one piece of work: a function with an id. A [flow](./flows) says when it runs.
 
 ```ts
-app.step('step-id', {
-  handler: (ctx) => {
-    // your logic here
+import { createWfApp } from '@wooksjs/event-wf'
+
+interface Order {
+  id: string
+  total: number
+  address?: string
+  reserved?: boolean
+}
+
+const wf = createWfApp<Order>()
+
+wf.step('reserve', {
+  handler: async (order) => {
+    await reserveGoods(order.id)
+    order.reserved = true
+  },
+})
+
+wf.flow('checkout', ['reserve'])
+```
+
+`reserveGoods()` stands for your own code. The type `Order` is the type of the context, so `order` is typed in every handler. Any number of flows can use the same step.
+
+## What a step gets
+
+```ts
+wf.step('address', {
+  handler: (order, input?: { address?: string }) => {
+    if (!input?.address) return { inputRequired: { fields: ['address'] } }
+    order.address = input.address
   },
 })
 ```
 
-The `handler` receives the workflow context as its first argument. You can mutate it directly:
+1. The **context** is the object that belongs to the run. All steps share it: what one step changes, the next one sees. You pass the first version to `wf.start()`, and find the last one in `result.state.context`.
+2. The **input** is the answer the run was started or resumed with. It goes [to one step only](./input-and-resume#who-gets-the-input), so copy into the context what later steps need.
+
+The type of the input is a wish, not a check. If it comes from a client, check it.
+
+A function that a step calls can read both with [`useWfState()`](./composables), without arguments.
+
+::: tip Keep the context plain
+While a run waits, its state is stored as JSON. A `Date` comes back as a string, and a `Map` or an instance of a class loses its content. Store strings, numbers, booleans, arrays and plain objects.
+:::
+
+## What a step returns
+
+| A step | The run |
+|---|---|
+| returns nothing | goes on with the next step |
+| returns `{ inputRequired: … }` | [waits for input](./input-and-resume) |
+| returns `outletHttp(…)` or `outletEmail(…)` | waits for the answer to a [form](./outlets) or an [email](./email-links) |
+| throws or returns a `StepRetriableError` | [stops at this step](./errors#stop-and-try-again-later), which can run again |
+| throws any other error | [fails](./errors#fail-the-run): `start()` or `resume()` rejects |
+
+Any other value is ignored, also a plain `Error` that is returned and not thrown. To pass data on, write it into the context.
+
+## Steps with parameters
+
+An id may hold parameters, written as in a [route](/webapp/routing#patterns). Read them with `useRouteParams()`:
 
 ```ts
-app.step('increment', {
-  handler: (ctx) => {
-    ctx.counter++
+import { useRouteParams } from '@wooksjs/event-wf'
+
+wf.step('notify/:channel(email|sms)', {
+  handler: (order) => {
+    const channel = useRouteParams().get('channel')
+    console.log(`Order ${order.id}: sending an ${channel}`)
   },
 })
+
+wf.flow('ship', ['notify/email', 'notify/sms'])
 ```
 
-## Step IDs Must Be Unique
+In the flow you write the real value. A value that does not fit, such as `notify/fax`, is refused when the flow is registered: `Step "/notify/fax" not found.`
 
-Steps are registered on a router, and **the first registration of an id wins** — registering the same id again is ignored and the later handler is never reached. A duplicate logs a warning so the mistake is visible instead of silent:
+A step with a plain id wins over a pattern that also fits: with a step `notify/email` of its own, only `notify/sms` runs the step above.
+
+The flow can have [parameters too](./flows#flows-with-parameters). `useRouteParams()` in a step gives only those of the step.
+
+## Each id only once
+
+If two steps have the same id, the first one wins and the log has a warning:
 
 ```
-WF step "increment" registered more than once — the first registration wins.
+WF step "reserve" registered more than once — the first registration wins. …
 ```
 
-By default the router is a **process-global singleton**, shared across every workflow app created without an explicit `Wooks` instance. So ids can collide _across apps_, not just within one — this most often bites tests that build a fresh app per case and reuse an id.
+This also happens between two apps, because apps that you create without a further argument [share one router](/wooks/shared-router). It is most likely in [tests](./testing#one-app-per-test).
 
 ### Fail loudly with `strictStepIds`
 
-Pass `strictStepIds: true` to turn a duplicate id into a thrown error instead of a warning — handy in CI where a collision should fail the build:
+This turns the warning into an error, which is a good setting for CI:
 
 ```ts
-const app = createWfApp({ strictStepIds: true })
-
-app.step('process', { handler: () => {} })
-app.step('process', { handler: () => {} })
-// throws: WF step "process" already registered. Step ids must be unique (strictStepIds enabled).
+const wf = createWfApp<Order>({ strictStepIds: true })
 ```
 
-### Resetting the router between tests
-
-Because the router is shared, reset it before each test so ids need not be globally unique and each test stays hermetic:
-
-```ts
-import { clearGlobalWooks } from 'wooks'
-
-beforeEach(() => clearGlobalWooks())
+```
+WF step "reserve" already registered. Step ids must be unique (strictStepIds enabled).
 ```
 
-After the reset every test gets a fresh router, so re-registering the same ids across cases is fine. The same `clearGlobalWooks()` call is what HMR / dev-restart flows use to re-register steps cleanly.
+## String handlers
 
-## Accessing State with `useWfState`
-
-Inside any step handler, call `useWfState()` to access the full workflow execution state:
+A handler can also be a text with a JavaScript expression. Then a step can be stored in a database, next to the flows that use it:
 
 ```ts
-import { useWfState } from '@wooksjs/event-wf'
+wf.step('add-shipping', { handler: 'ctx.total += 5' })
 
-app.step('process', {
-  handler: () => {
-    const { ctx, input, schemaId, stepId, indexes, resume } = useWfState()
-
-    const context = ctx<MyContext>()   // typed workflow context
-    const stepInput = input<string>()  // input provided for this step (if any)
-    const flowId = schemaId            // id of the running flow
-    const currentStep = stepId()       // normalized step id, e.g. '/add/5' (null before the first step)
-    const position = indexes()         // position in the flow schema
-    const isResumed = resume           // true if this is a resumed execution
-  },
+wf.step('check-total', {
+  handler: 'ctx.total < 0 ? new StepRetriableError(new Error("Negative total")) : undefined',
 })
 ```
 
-`useWfState()` works from anywhere in the call stack — it uses `AsyncLocalStorage` under the hood, so you can call it from utility functions, not just directly in the handler.
+By name, the text can use `ctx` (the context), `input`, `StepRetriableError` and what JavaScript itself has, such as `Math` and `JSON`. It has no imports and no composables, and names such as `console`, `process` and `fetch` are `null` in it. It is one expression, without `if` or `throw`, so it returns the `StepRetriableError` instead of throwing it.
 
-## Parametric Steps
+::: danger Never build a handler from user input
+The text runs as JavaScript in your process, and it can reach everything your process can. There is no sandbox. The same is true for [conditions written as text](./flows#conditions-as-text). Take them only from people who may also change your code.
+:::
 
-Step ids support route-style parameters. This lets you create generic steps that receive values through their id.
+## Next
 
-```ts
-import { useRouteParams } from '@wooksjs/event-core'
-
-app.step('add/:n', {
-  handler: (ctx) => {
-    const n = Number(useRouteParams().get('n'))
-    ctx.result += n
-  },
-})
-```
-
-Now you can call this step with different values in your flow:
-
-```ts
-app.flow('calculate', ['add/5', 'add/10', 'add/3'])
-```
-
-### Supported Routing Patterns
-
-Step ids use [@prostojs/router](https://github.com/prostojs/router) syntax:
-
-| Pattern | Example | Matches |
-|---------|---------|---------|
-| Static | `validate` | Exactly `validate` |
-| Named parameter | `add/:n` | `add/5`, `add/100` |
-| Multiple parameters | `move/:from/:to` | `move/inbox/archive` |
-| Optional parameter | `log/:level?` | `log` and `log/debug` |
-| Wildcard | `notify/*` | `notify/email`, `notify/slack/general` |
-
-Access parameters with `useRouteParams().get('paramName')` — use `get('*')` for wildcard captures.
-
-## String Handlers
-
-For lightweight, serializable steps, you can use a JavaScript expression string instead of a function:
-
-```ts
-app.step('add', {
-  input: 'number',
-  handler: 'ctx.result += input',
-})
-
-app.step('double', {
-  handler: 'ctx.result *= 2',
-})
-```
-
-String handlers can use `ctx` (the workflow context), `input` (the step input) and `StepRetriableError`, no imports and no composables. This is not a security sandbox: the text runs as JavaScript in your process, so never build it from user input.
-
-A string handler signals a retriable failure by **returning** (not throwing) a `StepRetriableError`:
-
-```ts
-app.step('check-balance', {
-  handler: 'ctx.balance < 0 ? new StepRetriableError(new Error("negative balance")) : undefined',
-})
-```
-
-Use string handlers when you need steps to be **serializable** (e.g., stored in a database or sent over the wire). Use function handlers for everything else.
-
-## Step with Required Input
-
-A step can declare that it requires input. If the input is not provided when the step runs, the workflow **pauses** and waits for it.
-
-```ts
-app.step('get-approval', {
-  input: 'boolean',  // declares that this step needs input
-  handler: (ctx) => {
-    const { input } = useWfState()
-    ctx.approved = input<boolean>() ?? false
-  },
-})
-```
-
-See [Input & Resume](/wf/input-and-resume) for the full pause/resume pattern.
-
-## Handling Retriable Errors
-
-If a step fails but can be retried, throw a `StepRetriableError`:
-
-```ts
-import { StepRetriableError } from '@wooksjs/event-wf'
-
-app.step('call-api', {
-  handler: async (ctx) => {
-    const res = await fetch(ctx.apiUrl)
-    if (!res.ok) {
-      throw new StepRetriableError(new Error(`API returned ${res.status}`))
-    }
-    ctx.data = await res.json()
-  },
-})
-```
-
-The workflow pauses with the error available on the output. You can retry by resuming:
-
-```ts
-const output = await app.start('my-flow', initialContext)
-
-if (!output.finished && output.error) {
-  console.log(output.error.message)  // "API returned 503"
-  // retry the failed step:
-  const retried = await output.retry()
-  // equivalent: await app.resume(output.state)
-}
-```
-
-In a workflow that runs over HTTP outlets, the client retries by sending the token it got with the error: see [Retriable errors](/wf/outlets#retriable-errors).
-
-Regular (non-retriable) errors propagate normally and are thrown from `start()` / `resume()`.
+- [Flows](./flows): conditions and loops.
+- [Input and resume](./input-and-resume): wait for an answer.
+- [Errors and retries](./errors): what happens when a step fails.

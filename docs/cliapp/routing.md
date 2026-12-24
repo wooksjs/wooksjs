@@ -1,75 +1,119 @@
-# Routing
-<span class="cli-header"><span class="cli-path">/cliapp</span><span class="cli-invite">$</span> wooks cli --routing<span class="cli-blink">|</span></span>
+# Commands and Arguments
 
-Wooks CLI provides a powerful routing system that allows you to define and handle command-line interface (CLI) commands with ease.
-This documentation will guide you through the process of defining routes, handling arguments, and working with options in Wooks CLI.
+`app.cli()` adds a command. Its first argument is the pattern: the words that the user types, and names for the arguments.
 
-::: info
-Wooks utilizes [@prostojs/router](https://github.com/prostojs/router) for routing, and its
-documentation is partially included here for easy reference.
+```ts
+import { createCliApp, useRouteParams } from '@wooksjs/event-cli'
+
+const app = createCliApp()
+
+app.cli('release list', () => ['1.0.0', '1.1.0'])
+
+app.cli('release delete :version', () => {
+  const { version } = useRouteParams<{ version: string }>().params
+  return `Deleted ${version}`
+})
+
+app.run()
+```
+
+```bash
+my-cli release list           # 1.0.0
+                              # 1.1.0
+my-cli release delete 1.0.0   # Deleted 1.0.0
+```
+
+You can separate the words with spaces or with slashes: `release/delete/:version` is the same command. Upper and lower case matter.
+
+## Patterns
+
+| Pattern | Matches |
+|---|---|
+| `release list` | exactly these words |
+| `copy :from :to` | two arguments, both required |
+| `build :target?` | `build` and `build web`. Without the argument, `target` is `undefined` |
+| `order show :id(\\d+)` | an argument that fits a regular expression |
+| `add/*` | one or more arguments |
+| `app build\\:dev` | the words `app build:dev`. A colon in a name needs a backslash, which is written twice in a string |
+| `''` | no words at all: the program itself is the command |
+| `:file` | any single word. A command without arguments that has this name comes first |
+
+Commands use the same patterns as [HTTP routes](/webapp/routing).
+
+A command with too few or too many arguments is an [unknown command](./errors#unknown-commands).
+
+## Read the arguments
+
+`useRouteParams()` gives you the arguments by their names. They are always strings, exactly as typed: `007` stays `'007'`, and a path such as `./a/b.txt` or an address with `?` is one argument.
+
+With `*` you do not know how many there are. Take the list of all words:
+
+```ts
+import { createCliApp, useCliOptions } from '@wooksjs/event-cli'
+
+const app = createCliApp()
+
+app.cli('add/*', () => {
+  const words = useCliOptions()._ as unknown as string[]
+  const files = words.slice(1) // without "add"
+  return files.map((file) => `Added ${file}`)
+})
+
+app.run()
+```
+
+`my-cli add a.txt src/b.txt` prints two lines.
+
+An argument that begins with a dash looks like an option. The user can put `--` before it: `my-cli add -- -draft.txt`.
+
+## Aliases
+
+An alias is a second name for a command. It takes the same arguments and options, and `--help` shows it.
+
+```ts
+import { createCliApp, useRouteParams } from '@wooksjs/event-cli'
+
+const app = createCliApp()
+
+app.cli('install :package', {
+  aliases: ['i', 'add'],
+  handler: () => `Installing ${useRouteParams().get('package')}`,
+})
+
+app.run()
+```
+
+Write only the name, without the arguments. An alias also counts for the longer commands: if there is a command `release` with the alias `r`, then `my-cli r list` runs `release list`.
+
+## One program with an HTTP server
+
+Commands and HTTP routes never get in each other's way, so one program can have both:
+
+```ts
+import { createCliApp, useCliOption } from '@wooksjs/event-cli'
+import { createHttpApp } from '@wooksjs/event-http'
+
+const http = createHttpApp()
+http.get('/', () => 'Hello')
+
+const cli = createCliApp()
+cli.cli('serve', async () => {
+  const port = Number(useCliOption('port') ?? 3000)
+  await http.listen(port)
+  return `Listening on http://localhost:${port}`
+})
+
+cli.run()
+```
+
+The program runs as long as the server does. See [Several apps in one process](/wooks/shared-router).
+
+::: warning Register each command once
+If you register the same command twice, both handlers run, one after the other.
 :::
 
-## Routing Basics
+## Next
 
-In Wooks CLI, routing is the process of mapping CLI commands to their respective handlers.
-A route consists of a command pattern.
-The command pattern defines the structure of the command, including the command name and arguments.
-
-## Command Structure
-
-Wooks CLI represents commands as paths due to the underlying router used.
-For example, to define the command `npm install @wooksjs/event-cli`, you can use the following command pattern:
-
-```js
-'/install/:package'
-```
-
-In the above pattern, `:package` represents a variable. Alternatively, you can use a _space_ as a separator, like this:
-
-```js
-'install :package'
-```
-
-Both command patterns serve the same purpose.
-
-If you need to use a colon in your command, it must be escaped with a backslash (\\). For example:
-
-```js
-'app build\\:dev'
-```
-
-The above command pattern allows the command to be executed as follows:
-
-```bash
-my-cli app build:dev
-```
-
-### Optional Parameters
-
-You can define optional route parameter
-
-```js
-'app build :target?'
-```
-
-In the example above parameter `target` will be optional.
-
-```bash
-my-cli app build
-```
-
-```bash
-my-cli app build my-target
-```
-
-Both commands will be handled by `app build :target?` pattern. In the first scenario parameter `target` will be undefined. In the second scenario parameter `target` will get `my-target` value.
-
-## Gotchas
-
--   Commands are matched as router paths: each positional argument becomes a path segment. A `/` inside an argument value does not break the match — `run()` encodes it as `%2F`, so the value still binds to a single `:param` and the handler receives the original value.
--   Positional arguments are always strings, exactly as typed: `007` stays `'007'` and a URL keeps its `?query`.
-
-## Next Steps
-
--   [Command Options](/cliapp/options) — declare and read `--options`
--   [Command Usage (Help)](/cliapp/cli-help) — add descriptions, args, aliases, and examples to commands
+- [Options](./options)
+- [Help](./cli-help): describe commands and arguments
+- [Results and errors](./errors)

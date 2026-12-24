@@ -1,0 +1,11 @@
+/webapp/introduction            /webapp/                       301
+/webapp/composables             /webapp/                       301
+/webapp/composables/            /webapp/                       301
+/webapp/logging                 /wooks/advanced/logging        301
+/wsapp/introduction             /wsapp/                        301
+/wsapp/composables              /wsapp/handlers                301
+/wsapp/logging                  /wooks/advanced/logging        301
+/cliapp/introduction            /cliapp/                       301
+/cliapp/logging                 /wooks/advanced/logging        301
+/wf/introduction                /wf/                           301
+/wooks/advanced/custom-context  /wooks/advanced/wooks-adapter  301

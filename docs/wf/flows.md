@@ -1,240 +1,180 @@
 # Flows
 
-A flow is a schema that defines which [steps](/wf/steps) run, in what order, and under what conditions. Flows are **data** — plain arrays you can build, store, and compose.
-
-[[toc]]
-
-## Defining a Flow
+A flow lists [steps](./steps) and says when each one runs. This one has a condition, an early end and a loop:
 
 ```ts
-app.flow('flow-id', [ ...steps ])
-```
+import { createWfApp } from '@wooksjs/event-wf'
 
-The simplest flow is a sequence of step ids:
+interface Order {
+  total: number
+  attempts: number
+  approved?: boolean
+  paid?: boolean
+}
 
-```ts
-app.step('validate', { handler: (ctx) => { /* ... */ } })
-app.step('process', { handler: (ctx) => { /* ... */ } })
-app.step('complete', { handler: (ctx) => { /* ... */ } })
+const wf = createWfApp<Order>()
 
-app.flow('pipeline', ['validate', 'process', 'complete'])
-```
-
-Steps execute top to bottom. Each step receives the same shared context.
-
-## Providing Input to Steps
-
-You can hardcode input for a step directly in the flow schema:
-
-```ts
-app.flow('calculate', [
-  { id: 'add', input: 5 },
-  { id: 'add', input: 10 },
-  { id: 'multiply', input: 2 },
-])
-```
-
-This is useful when the same step is reused with different values across a flow.
-
-Schema-hardcoded input is delivered to the handler's **second argument** (and to [string handlers](/wf/steps#string-handlers)) — it does not reach `useWfState().input()`. See [Hardcoding Input in Flows](/wf/input-and-resume#hardcoding-input-in-flows).
-
-## Conditional Steps
-
-Attach a `condition` to skip a step when the condition is false. A condition is either a string expression evaluated against the workflow context or a function `(ctx) => boolean | Promise<boolean>`:
-
-```ts
-app.flow('process-order', [
-  'calculate-total',
-  { id: 'apply-discount', condition: 'total > 100' },
-  'charge-payment',
-])
-
-// The same condition as a function:
-app.flow('process-order-fn', [
-  'calculate-total',
-  { id: 'apply-discount', condition: (ctx) => ctx.total > 100 },
-  'charge-payment',
-])
-```
-
-`apply-discount` only runs if `context.total > 100`. Use string conditions when the flow must be serializable; use functions for type-safe logic. `while`, `break`, and `continue` (below) accept the same two forms.
-
-## Subflows
-
-A subflow is an anonymous group of steps nested inside a flow. Use subflows to apply a shared condition or loop to multiple steps at once.
-
-```ts
-app.flow('onboarding', [
-  'create-account',
-  {
-    steps: ['send-welcome-email', 'schedule-intro-call'],
+for (const id of ['reserve', 'approve', 'release', 'tell-support']) {
+  wf.step(id, { handler: () => console.log(id) }) // your steps
+}
+wf.step('charge', {
+  handler: (order) => {
+    order.attempts++
   },
-  'activate',
+})
+
+wf.flow('checkout', [
+  'reserve',
+  { condition: (order) => order.total > 1000, id: 'approve' },
+  { break: (order) => order.approved === false }, // refused: end here
+  { while: (order) => !order.paid && order.attempts < 3, steps: ['charge'] },
+  { condition: (order) => !order.paid, steps: ['release', 'tell-support'] },
 ])
+
+await wf.start('checkout', { total: 30, attempts: 0 })
 ```
 
-Without a condition, a subflow is just a grouping mechanism. It becomes powerful when combined with conditions or loops.
+Register the steps before the flow. An id that no step has throws at once: `Step "/chrage" not found.` The second registration of a flow id in one app throws as well: `Workflow schema with id "checkout" already registered.`
 
-### Conditional Subflows
+The parts are explained one by one below.
+
+## Run a step under a condition
 
 ```ts
-app.flow('onboarding', [
-  'create-account',
-  {
-    condition: 'plan === "premium"',
-    steps: ['assign-account-manager', 'send-premium-welcome'],
-  },
-  {
-    condition: 'plan !== "premium"',
-    steps: ['send-standard-welcome'],
-  },
-  'activate',
-])
+{ condition: (order) => order.total > 1000, id: 'approve' }
 ```
 
-The entire subflow is skipped if its condition is false.
+The function gets the context. If the condition does not hold, the step is skipped and the run goes on with the next item. A condition may be `async`.
+
+## Group steps
+
+Put steps in `steps` to give them one condition:
+
+```ts
+{ condition: (order) => !order.paid, steps: ['release', 'tell-support'] }
+```
+
+The condition is checked once, before the group. Groups can hold groups.
 
 ## Loops
 
-Use `while` instead of `condition` to repeat a subflow as long as the expression is true:
-
 ```ts
-app.flow('retry-until-success', [
-  {
-    while: 'attempts < 3 && !success',
-    steps: ['attempt-operation', 'check-result'],
-  },
-  'finalize',
-])
+{ while: (order) => !order.paid && order.attempts < 3, steps: ['charge'] }
 ```
 
-The subflow repeats until `attempts >= 3` or `success` becomes truthy.
+The condition is checked before each round. The steps must change something that ends the loop.
 
-A loop may run 10,000 rounds without pausing for input; one more fails the run, so a loop that never ends cannot hang the server. Set `maxRounds` next to `while` for a loop that needs more. A resume counts from zero.
+A loop may run 10,000 rounds without a pause. One more fails the run, so that a loop that never ends cannot hang the server. Change the limit with `maxRounds` next to `while`. After a pause the count starts again.
 
-### `break` — Exit a Loop Early
+### Leave a loop, a group or the flow
+
+`break` and `continue` are items of their own, with a condition:
 
 ```ts
-app.flow('search', [
+wf.flow('pack', [
   {
-    while: 'page < maxPages',
+    while: (box) => box.items.length > 0,
     steps: [
-      'fetch-page',
-      { break: 'found' },          // exit if context.found is truthy
-      'increment-page',
+      'pack-item',
+      { break: (box) => box.full }, // leave the loop
+      { continue: (box) => box.plain }, // no label: go to the next round
+      'print-label',
     ],
   },
-  'return-results',
+  'close-box',
 ])
 ```
 
-When the `break` condition is met, execution jumps past the loop to the next step in the parent flow. `break` and `continue` act on the `steps` list they stand in: in a group nested inside the loop body they end only that group.
+Both act on the `steps` list they stand in:
 
-### `continue` — Skip to Next Iteration
+- In a loop, `break` ends the loop and `continue` starts the next round.
+- In a group inside a loop, both end only that group. The round goes on after it.
+- At the top level, `break` ends the flow. The run counts as finished.
+
+## Give a step its input
+
+A flow can pass an input to a step, for example to use one step in two ways:
 
 ```ts
-app.flow('process-batch', [
-  {
-    while: 'index < items.length',
-    steps: [
-      'load-item',
-      { continue: 'item.skip' },    // skip this item, go to next iteration
-      'process-item',
-      'save-result',
-    ],
+wf.step('discount', {
+  handler: (order, input?: { percent: number }) => {
+    order.total -= (order.total * (input?.percent ?? 0)) / 100
   },
-])
-```
-
-When the `continue` condition is met, the remaining steps in the current iteration are skipped and the loop restarts from the top.
-
-## Flow Prefix
-
-If all steps in a flow share a common prefix, you can set it once:
-
-```ts
-app.step('order/validate', { handler: (ctx) => { /* ... */ } })
-app.step('order/charge', { handler: (ctx) => { /* ... */ } })
-app.step('order/fulfill', { handler: (ctx) => { /* ... */ } })
-
-// Instead of:
-app.flow('process-order', ['order/validate', 'order/charge', 'order/fulfill'])
-
-// Use a prefix:
-app.flow('process-order', ['validate', 'charge', 'fulfill'], 'order')
-```
-
-The third argument to `flow()` is prepended to every step id in the schema.
-
-## Flow Initialization
-
-The fourth argument is an `init` callback that runs inside the workflow context before **every** execution of the flow — on each `start()` _and_ each `resume()`. Make it idempotent, or it will overwrite state every time a paused run resumes:
-
-```ts
-app.flow('report', ['gather-data', 'format', 'send'], '', async () => {
-  const { ctx } = useWfState()
-  const context = ctx<ReportContext>()
-  if (!context.reportId) {
-    context.startedAt = Date.now()
-    context.reportId = await generateId()
-  }
 })
+
+wf.flow('member-price', ['load-prices', { id: 'discount', input: { percent: 5 } }])
 ```
 
-Use `init` to set up derived context values or run async setup. Composables like `useWfState()` are available inside `init`.
+::: warning The caller can replace it
+If the step also gets an input from `start()` or `resume()`, that one wins. Two objects are merged, field by field. So the input in the flow is not safe for the first step of a run, nor for a step that waits: behind a [trigger](./outlets), a client could send `{ "percent": 100 }`. Keep prices and permissions out of it. Let the step read them from your own data.
+:::
 
-## Parametric Flows
+This input arrives only as the second argument of the handler. `useWfState().input()` does not have it.
 
-Flow ids support the same routing syntax as steps:
+## Conditions as text
+
+Every condition can also be a text with an expression. The fields of the context are its variables:
 
 ```ts
-app.flow('process/:type', ['validate', 'transform', 'save'])
-
-await app.start('process/json', { data: '...' })
-await app.start('process/csv', { data: '...' })
+{ condition: 'total > 1000', id: 'approve' }
 ```
 
-The flow's route params are available to the flow's `init` and to every step through `useWfState().flowParams()`, and they survive pause/resume:
+With text only, a flow is plain JSON and can be stored in a database. Two things to know:
+
+- A field that the context does not have is an error, not `false`: `total is not defined`, and the run fails. Give every field you name a value when you start the run.
+- The text runs as JavaScript, with [the same danger](./steps#string-handlers) as a handler. Never build it from user input.
+
+## Shorter step ids
+
+The third argument is put before the ids:
+
+```ts
+wf.flow('return', ['check', 'refund', '/notify/email'], 'returns')
+```
+
+This runs `returns/check` and `returns/refund`. An id that begins with `/` stays as it is.
+
+## Flows with parameters
+
+A flow id may hold parameters, like that of a step. The steps read them with `flowParams()`:
 
 ```ts
 import { useWfState } from '@wooksjs/event-wf'
 
-app.step('validate', {
+wf.step('write', {
   handler: () => {
-    const { type } = useWfState().flowParams<{ type: string }>() // 'json' / 'csv'
+    const { format } = useWfState().flowParams<{ format: string }>()
+    console.log(`Writing ${format}`)
   },
+})
+
+wf.flow('export/:format', ['write'])
+
+await wf.start('export/csv', { total: 0, attempts: 0 })
+```
+
+They are stored with the state, so they are still there after a pause. The id of such a run is the registered one: `result.state.schemaId` is `export/:format`. To ask which flow an id would start, without running anything, call `await wf.resolveSchemaId('export/csv')`.
+
+## Run code before the steps
+
+The fourth argument is a function that runs before the steps, at every `start()` **and** at every `resume()`:
+
+```ts
+wf.flow('report', ['collect', 'send'], '', async () => {
+  const { ctx, resume } = useWfState()
+  if (resume) return // the context has it already
+  ctx<Report>().number = await nextReportNumber()
 })
 ```
 
-Inside a step, `useRouteParams()` keeps returning the **step's** own route params (those of a parametric step id such as `'greet/:who'`), not the flow's. In the flow's `init`, `useRouteParams()` returns the flow's params. A paused state stores the params next to the schema id (`state.flowParams`), and `resume()` restores them — a resumed run sees `type: 'csv'`, not the pattern.
+Composables work in it, and it may be `async`. If it throws, no step runs and the run fails. Without the check of `resume`, each answer would give the report another number.
 
-A paused run stores the **registered** id (`'process/:type'`) as `state.schemaId`, not the id it was started with. `app.resolveSchemaId(id)` returns the registered id a given id would start — using the same rule as `start()`, including `onNotFound` — or `undefined` when nothing matches. It runs no step and no `init`:
+## What a resume checks again
 
-```ts
-await app.resolveSchemaId('process/json') // → 'process/:type'
-```
+When a waiting run goes on, the conditions around the waiting step are not checked again. See [Input and resume](./input-and-resume#what-happens-at-a-resume).
 
-## Flow Output
+## Next
 
-Both `app.start()` and `app.resume()` return a `TFlowOutput` object:
-
-```ts
-const output = await app.start('my-flow', initialContext)
-
-output.finished          // true if the flow completed, false if it paused
-output.state.context     // the final (or current) context
-output.state.schemaId    // the flow id
-output.state.indexes     // position in the schema (for resuming)
-output.inputRequired     // set if the flow paused for input
-output.error             // set if a StepRetriableError was thrown
-output.stepId            // id of the last step the engine touched
-output.resume?.(input)   // shortcut to resume the flow
-```
-
-When `finished` is `false`, the flow paused because a step needs input or threw a retriable error. See [Input & Resume](/wf/input-and-resume) for how to continue execution.
-
-## Gotchas
-
-- **Register steps before flows.** `app.flow()` validates every step id in the schema at registration time and throws `Step "/<id>" not found.` if a referenced step isn't registered yet.
-- **Flow ids are unique per app.** Registering the same flow id twice throws `Workflow schema with id "<id>" already registered.`
-- **Parametric references are validated against parametric routes.** A schema entry like `'add/5'` is valid as long as a step `'add/:n'` is registered.
+- [Input and resume](./input-and-resume): wait for an answer inside a flow.
+- [Spies and cleanup](./observe): see which conditions held.
+- [All forms of an item](./api#tworkflowschema-t).
