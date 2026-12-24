@@ -47,7 +47,7 @@
 
     background: var(--ground);
 }
-/* The context: one thread through the whole page, and each heading hooks onto it with a link of the logo. */
+/* The context: one thread through the whole page, and each heading marks its place on it with a dot. */
 @media (min-width: 640px) {
     .landing section:not(.hero, .end)::before {
         content: '';
@@ -74,13 +74,13 @@
     .landing section:not(.end) h2::before {
         content: '';
         position: absolute;
-        top: calc(0.56em - 9px);
-        left: -37px;
-        width: 27px;
-        height: 18px;
-        border: 4px solid var(--thread);
-        border-radius: 9px;
-        box-shadow: 0 0 0 2.5px var(--ground);
+        top: calc(0.56em - 7.5px);
+        left: -33px;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: var(--thread);
+        box-shadow: 0 0 0 5px var(--ground);
     }
 }
 .landing :is(h1, h2, h3) {
