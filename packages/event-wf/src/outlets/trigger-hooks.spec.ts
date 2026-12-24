@@ -279,7 +279,7 @@ describe('beforeResume', () => {
     expect(done.body).toEqual({ message: 'Welcome' })
   })
 
-  it("gets the state exactly as the strategy's retrieve() returned it", async () => {
+  it("gets the state as the strategy's retrieve() returned it, without the recorded wfid", async () => {
     const strategy = new HandleStateStrategy({ store: new WfStateStoreMemory() })
     const cfg: WfOutletTriggerConfig = { state: strategy, outlets: [createHttpOutlet()] }
     const token = await paused(cfg)
@@ -287,7 +287,9 @@ describe('beforeResume', () => {
     const beforeResume = vi.fn()
     await call(makeApp(), { ...cfg, beforeResume }, { wfs: token, input: { name: 'A' } })
     expect(retrieve).toHaveBeenCalledOnce()
-    expect(beforeResume.mock.calls[0][0]).toBe(await retrieve.mock.results[0].value)
+    const stored = await retrieve.mock.results[0].value
+    expect(beforeResume.mock.calls[0][0]).toEqual({ ...stored, meta: { outlet: 'http' } })
+    expect(beforeResume.mock.calls[0][0].context).toBe(stored.context)
   })
 
   it('an async rejection is awaited: refused before the token is consumed', async () => {

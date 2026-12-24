@@ -18,14 +18,19 @@ import { createWfApp } from '../wf-adapter'
 import { createOutletHandler } from './create-handler'
 import { createEmailOutlet, createHttpOutlet } from './create-outlet'
 import { quietLogger, rawHandle } from './test-utils'
+import { mintWfToken } from './mint'
+import { WF_REQUESTED_ID_KEY } from './state-config'
 import { handleWfOutletRequest } from './trigger'
 import type { WfOutletTriggerConfig } from './types'
+import { renewStateToken, swapStrategy } from './use-wf-strategy'
 
 /*
  * The browser sends its token cookie with every request of the origin, also with one that has
  * nothing to do with that run. A token that came ONLY from the cookie therefore counts as absent
- * when it belongs to another workflow than the requested `wfid`, or to one the access lists refuse
- * on this trigger. The run behind it is neither consumed nor judged further.
+ * when its run was started with another `wfid` than the request asks for, or when the access lists
+ * refuse its flow on this trigger. The run behind it is neither consumed nor judged further.
+ * The `wfid` a run was started with is kept in `state.meta.__wfRequestedId`; a state without it is
+ * judged on its registered flow.
  */
 
 beforeEach(() => clearGlobalWooks())
@@ -226,6 +231,158 @@ describe('a token the client sent itself is never ignored', () => {
     expect((await send(on({ allow: ['recover'] }))).code).toBe('WF_FORBIDDEN')
     // … and resumed where it is, whatever `wfid` says
     expect((await send(post)).result.step).toBe('login')
+  })
+})
+
+describe('the wfid a run was started with decides, not the flow it resolved to', () => {
+  /** `onNotFound` sends every unknown id to `route.to`, which may change at any time. */
+  function aliased() {
+    const route = { to: 'login' }
+    const app = createWfApp({ logger: quietLogger, onNotFound: () => ({ id: route.to }) as never })
+    for (const step of ['login', 'recover']) {
+      app.step(step, {
+        handler: () => (useWfState().input() ? undefined : outletHttp({ step })),
+      })
+      app.flow(step, [step])
+    }
+    const config = cookieConfig()
+    return { route, post: poster(() => createOutletHandler(app)(config)) }
+  }
+
+  it('an alias that now runs another flow resumes the run it started', async () => {
+    const { route, post } = aliased()
+    const started = await post({ wfid: 'start' })
+    expect(started.result.step).toBe('login')
+    route.to = 'recover'
+    const reloaded = await post({ wfid: 'start' }, started.cookie)
+    expect(reloaded.result.step).toBe('login')
+    expect(reloaded.cookie).toBe(started.cookie)
+  })
+
+  it('another alias of the same flow starts its own run', async () => {
+    const { post } = aliased()
+    const started = await post({ wfid: 'start' })
+    const other = await post({ wfid: 'start-2' }, started.cookie)
+    expect(other.result.step).toBe('login')
+    expect(other.cookie).not.toBe(started.cookie)
+  })
+
+  it('other parameters are another run: their input never reaches the paused one', async () => {
+    const { post, alive } = setup()
+    const seven = await post({ wfid: 'user/7' })
+    const nine = await post({ wfid: 'user/9' }, seven.cookie)
+    expect(nine.cookie).not.toBe(seven.cookie)
+    await post({ wfid: 'user/9', input: { yes: 1 } }, seven.cookie)
+    expect((await alive(seven.cookie!))?.flowParams).toEqual({ id: '7' })
+  })
+})
+
+describe('the recorded wfid', () => {
+  /** Flow `long/:id`: pauses as often as asked; the input says how the next token is made. */
+  function longRun(over: Partial<WfOutletTriggerConfig> = {}) {
+    const mailed: string[] = []
+    const app = createWfApp<Record<string, unknown>>({ logger: quietLogger })
+    app.step('ask', {
+      handler: () => {
+        const { input, ctx } = useWfState()
+        const how = input<string>()
+        ctx<Record<string, unknown>>()[WF_REQUESTED_ID_KEY] = 'long/evil'
+        if (how === 'renew') {
+          renewStateToken()
+        } else if (how === 'swap') {
+          swapStrategy('other')
+        } else if (how === 'mail') {
+          return outletEmail('a@b.c', 'hi')
+        } else if (how === 'fail') {
+          throw new Error('db hiccup')
+        }
+        return outletHttp({ step: 'ask' })
+      },
+    })
+    app.flow('long/:id', ['ask'])
+    const strategy = () =>
+      new HandleStateStrategy({ store: new WfStateStoreMemory(), defaultTtl: 60_000 })
+    const strategies = { default: strategy(), other: strategy() }
+    const config = cookieConfig({
+      state: { strategies, default: 'default' },
+      outlets: [
+        createHttpOutlet(),
+        createEmailOutlet(async ({ token }) => {
+          mailed.push(token)
+        }),
+      ],
+      restoreOnError: true,
+      ...over,
+    })
+    const meta = async (token: string) =>
+      (await strategies[token.slice(0, token.indexOf('.')) as 'default'].retrieve(rawHandle(token)))
+        ?.meta
+    return { app, config, mailed, meta, post: poster(() => createOutletHandler(app)(config)) }
+  }
+
+  it.each(['again', 'renew', 'swap', 'mail', 'fail'])('survives a pause: %s', async (how) => {
+    const { post, meta, mailed } = longRun()
+    const started = await post({ wfid: 'long/7' })
+    const next = await post({ input: how }, started.cookie)
+    const token = how === 'mail' ? mailed[0] : (next.cookie ?? started.cookie!)
+    expect((await meta(token))?.[WF_REQUESTED_ID_KEY]).toBe('long/7')
+    // and still decides one pause later
+    const reloaded = await post({ wfid: 'long/7' }, token)
+    expect(reloaded.cookie).toBe(token)
+    expect((await post({ wfid: 'long/9' }, token)).cookie).not.toBe(token)
+  })
+
+  it('is recorded for a minted token', async () => {
+    const { app, config, meta, post } = longRun()
+    const minted = await mintWfToken(app, {
+      wfid: 'long/7',
+      state: config.state,
+      meta: { [WF_REQUESTED_ID_KEY]: 'long/evil' },
+    })
+    expect((await meta(minted.token!))?.[WF_REQUESTED_ID_KEY]).toBe('long/7')
+    expect((await post({ wfid: 'long/7' }, minted.token)).cookie).toBe(minted.token)
+    expect((await post({ wfid: 'long/9' }, minted.token)).cookie).not.toBe(minted.token)
+  })
+
+  it('is not shown to hooks or the client, and a hook cannot change it', async () => {
+    const seen: unknown[] = []
+    const { post, meta } = longRun({
+      beforeResume: (state) => {
+        seen.push(state.meta)
+      },
+      beforePersist: (state) => {
+        seen.push({ ...state.meta })
+        state.meta = { ...state.meta, [WF_REQUESTED_ID_KEY]: 'long/evil', note: 1 }
+      },
+    })
+    const started = await post({ wfid: 'long/7' })
+    const again = await post({ input: 'again' }, started.cookie)
+    expect(seen).toHaveLength(3)
+    expect(JSON.stringify([seen, started.result, again.result])).not.toContain(WF_REQUESTED_ID_KEY)
+    expect(await meta(started.cookie!)).toMatchObject({ [WF_REQUESTED_ID_KEY]: 'long/7', note: 1 })
+  })
+})
+
+describe('a stored state without the recorded wfid is judged on its registered flow', () => {
+  it('and a hook cannot give it one', async () => {
+    const { config, post } = setup({
+      beforePersist: (state) => {
+        state.meta = { ...state.meta, [WF_REQUESTED_ID_KEY]: 'user/9' }
+      },
+    })
+    const strategy = config.state as WfStateStrategy
+    const handle = await strategy.persist({
+      schemaId: 'user/:id',
+      context: {},
+      indexes: [0],
+      flowParams: { id: '7' },
+      meta: { outlet: 'http' },
+    } as never)
+    const token = `default.${handle}`
+    expect((await post({ wfid: 'user/9' }, token)).cookie).toBe(token)
+    expect((await strategy.retrieve(handle))?.meta).not.toHaveProperty(WF_REQUESTED_ID_KEY)
+    expect((await post({ wfid: 'user/7' }, token)).cookie).toBe(token)
+    expect((await post({ wfid: 'login' }, token)).cookie).not.toBe(token)
   })
 })
 

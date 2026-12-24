@@ -102,6 +102,24 @@ export function pauseStrategy(
 }
 
 /**
+ * The `wfid` the run was started with, as the caller spelled it. A cookie token is resumed only by
+ * a request for that id: the flow an id resolves to can change, and one flow can serve many ids.
+ */
+export const WF_REQUESTED_ID_KEY = '__wfRequestedId'
+
+/** The `wfid` recorded in a state; `undefined` = none. */
+export function requestedId(meta: Record<string, unknown> | undefined): string | undefined {
+  const id = meta?.[WF_REQUESTED_ID_KEY]
+  return typeof id === 'string' ? id : undefined
+}
+
+/** `state` recording exactly `id`; without one, recording none (what the app's hooks see). */
+export function withRequestedId(state: WfState, id?: string): WfState {
+  const { [WF_REQUESTED_ID_KEY]: _recorded, ...meta } = state.meta ?? {}
+  return { ...state, meta: id === undefined ? meta : { ...meta, [WF_REQUESTED_ID_KEY]: id } }
+}
+
+/**
  * `state.meta` keys the trigger (and the state strategies) own: `outlet`, `restores`, and any
  * `__wf*` key (e.g. the expiry envelope a strategy stores). Caller meta can never set them.
  */

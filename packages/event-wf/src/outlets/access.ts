@@ -1,8 +1,10 @@
 import { ProstoRouter } from '@prostojs/router'
+import type { WfState } from '@prostojs/wf/outlets'
 
 import { normalizeWfId } from '../wf-id'
 
 import type { WfRefusal } from './errors'
+import { requestedId } from './state-config'
 import type { WfOutletTriggerConfig, WfStartRunner } from './types'
 import { warnOnce } from './warn-once'
 
@@ -106,17 +108,22 @@ export function createResolver(
 }
 
 /**
- * Whether a start of `wfid` runs the flow a stored state belongs to (`schemaId`). Without a
- * resolver the stored id is matched as a route pattern: in doubt it is the same flow.
+ * Whether a paused run is the one a request for `wfid` asks for: it was started with that id
+ * (up to leading slashes). A state that does not record its id belongs to every id that runs its
+ * flow; without a resolver the stored flow id is then matched as a route pattern.
  */
-export async function runsFlow(
+export async function isRunOf(
   wfid: unknown,
-  schemaId: string,
+  { schemaId, meta }: WfState,
   deps: Pick<WfStartRunner, 'resolveSchemaId'>,
   eventContext: unknown,
 ): Promise<boolean> {
   if (typeof wfid !== 'string') {
     return false
+  }
+  const startedWith = requestedId(meta)
+  if (startedWith !== undefined) {
+    return normalizeWfId(startedWith) === normalizeWfId(wfid)
   }
   const resolve = createResolver(deps, eventContext)
   if (!resolve) {

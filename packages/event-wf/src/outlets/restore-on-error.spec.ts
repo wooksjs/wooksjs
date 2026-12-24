@@ -81,13 +81,18 @@ describe('outlet trigger — restoreOnError', () => {
     expect(retry.status).toBe(410)
   })
 
-  it('off: the persisted state is exactly { schemaId, context, indexes, meta: { outlet } }', async () => {
+  it('off: the persisted state is exactly { schemaId, context, indexes, meta: { outlet, __wfRequestedId } }', async () => {
     const handle = setup({ left: 0, error: () => new Error('unused'), ttl: 60_000 })
     const strategy = handleStrategy(new WfStateStoreMemory(), 1000)
     const config = { state: strategy, outlets: [createHttpOutlet()] }
     const { body } = await post(handle, config, { wfid: 'flaky' })
     expect(JSON.stringify(await strategy.retrieve(rawHandle(body.wfs)))).toBe(
-      JSON.stringify({ schemaId: 'flaky', context: {}, indexes: [0], meta: { outlet: 'http' } }),
+      JSON.stringify({
+        schemaId: 'flaky',
+        context: {},
+        indexes: [0],
+        meta: { outlet: 'http', __wfRequestedId: 'flaky' },
+      }),
     )
   })
 
@@ -109,7 +114,7 @@ describe('outlet trigger — restoreOnError', () => {
       // Restored under the same handle, with the context as it was before the step.
       const restored = await strategy.retrieve(rawHandle(body.wfs))
       expect(restored?.context).toEqual({})
-      expect(restored?.meta).toEqual({ outlet: 'http', restores: 1 })
+      expect(restored?.meta).toMatchObject({ outlet: 'http', restores: 1 })
 
       const retry = await post(handle, config, { wfs: body.wfs, input: { x: 1 } })
       expect(retry.body).toEqual({ finished: true })
@@ -133,7 +138,7 @@ describe('outlet trigger — restoreOnError', () => {
       await sleep(5)
 
       await post(handle, { ...off, restoreOnError: true }, { wfs: body.wfs, input: { x: 1 } })
-      expect((await strategy.retrieve(raw))?.meta).toEqual({ outlet: 'http', restores: 1 })
+      expect((await strategy.retrieve(raw))?.meta).toMatchObject({ outlet: 'http', restores: 1 })
       expect((await store.get(raw))?.expiresAt).toBe(original)
     },
   )

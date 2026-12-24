@@ -7,7 +7,7 @@ import { useBody } from '@wooksjs/http-body'
 
 import type { WfPauseRequest } from '../pause-request'
 
-import { createWfAccess, hasAccessLists, runsFlow } from './access'
+import { createWfAccess, hasAccessLists, isRunOf } from './access'
 import { wfTriggerError } from './errors'
 import type { WfRefusal } from './errors'
 import { outletsRegistryKey, wfFinishedKey } from './outlet-context'
@@ -19,9 +19,11 @@ import {
   pauseMeta,
   pausePersistOptions,
   pauseStrategy,
+  requestedId,
   sentExpiry,
   strategyByName,
   unwrapToken,
+  withRequestedId,
   wrapToken,
 } from './state-config'
 import type { WfOutletTriggerConfig, WfOutletTriggerDeps } from './types'
@@ -52,7 +54,7 @@ interface TriggerRequest {
 
 /**
  * A `cookieOnly` token that counts as absent: of a flow the access lists refuse here, or — on a
- * request with a `wfid` — of another flow than that, gone, or invalid.
+ * request with a `wfid` — of a run started with another one, gone, or invalid.
  */
 const IGNORED = Symbol('ignored token')
 
@@ -160,6 +162,8 @@ async function runTrigger(
   let incoming:
     | { name: string; raw: string; restores: number; meta: Record<string, unknown> | undefined }
     | undefined
+  /** The `wfid` the run was started with: recorded by its start, carried from pause to pause. */
+  let startedWith: string | undefined
   /** What this request persisted — `sameHandle`: under the incoming handle the client holds. */
   let persisted: { strategy: WfStateStrategy; raw: string; sameHandle: boolean } | undefined
 
@@ -202,6 +206,7 @@ async function runTrigger(
     if (typeof wfid !== 'string') {
       throw wfTriggerError({ code: 'WF_INVALID' })
     }
+    startedWith = wfid
     // Judge the flow the router will actually run (flowOf), not the caller's
     // spelling — the same identity a resume is judged on. See access.ts.
     // Resolution is needed only for the lists or for callbacks that read it.
@@ -272,10 +277,10 @@ async function runTrigger(
       if (peekRefusal) {
         return refuse(peekRefusal)
       }
-      if (mayBeForeign && !(await runsFlow(wfid, (peeked as WfState).schemaId, deps, ctx))) {
+      if (mayBeForeign && !(await isRunOf(wfid, peeked as WfState, deps, ctx))) {
         return IGNORED
       }
-      await config.beforeResume?.(peeked as WfState, { strategy: unwrapped.name })
+      await config.beforeResume?.(withRequestedId(peeked as WfState), { strategy: unwrapped.name })
     }
     const consumed = await consumeWithExpiry(strategy, unwrapped.raw)
     // Re-check what was actually consumed — the handle may have been
@@ -285,6 +290,7 @@ async function runTrigger(
       return refuse(refusal)
     }
     const state = consumed.state as WfState
+    startedWith = requestedId(state.meta)
 
     incoming = {
       name: unwrapped.name,
@@ -399,8 +405,10 @@ async function runTrigger(
       if (config.beforePersist) {
         await config.beforePersist(stateWithMeta, outletReq)
       }
+      // After the hook, which neither sees nor sets it
+      const stateToStore = withRequestedId(stateWithMeta, startedWith)
       const newRaw = await finalStrategy.persist(
-        stateWithMeta,
+        stateToStore,
         pausePersistOptions(output.expires, minted),
         reuseHandle,
       )

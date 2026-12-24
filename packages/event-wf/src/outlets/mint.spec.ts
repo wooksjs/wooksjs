@@ -137,7 +137,11 @@ describe('mintWfToken', () => {
       },
     })
     const stored = await strategy.retrieve(minted.token!.slice(minted.token!.indexOf('.') + 1))
-    expect(stored?.meta).toEqual({ issuedBy: 'admin', outlet: 'email' })
+    expect(stored?.meta).toEqual({
+      issuedBy: 'admin',
+      outlet: 'email',
+      __wfRequestedId: 'onboard',
+    })
   })
 
   it('caller meta is kept at the next pause the trigger persists', async () => {
@@ -156,7 +160,11 @@ describe('mintWfToken', () => {
       { wfs: minted.token, input: {} },
     )
     const stored = await strategy.retrieve(rawHandle(step1.body.wfs))
-    expect(stored?.meta).toEqual({ issuedBy: 'admin', outlet: 'http' })
+    expect(stored?.meta).toEqual({
+      issuedBy: 'admin',
+      outlet: 'http',
+      __wfRequestedId: 'onboard',
+    })
   })
 
   it('an expired minted token is refused with 410 WF_EXPIRED', async () => {

@@ -5,6 +5,7 @@ import type { WfPauseRequest } from '../pause-request'
 
 import { createResolver } from './access'
 import {
+  WF_REQUESTED_ID_KEY,
   defaultStrategy,
   normalizeStateConfig,
   pauseMeta,
@@ -114,7 +115,10 @@ export async function mintWfToken(
         finalName = picked.name
         return picked.strategy
       },
-      meta: ({ inputRequired }) => pauseMeta(inputRequired.outlet, 0, options.meta),
+      meta: ({ inputRequired }) => ({
+        ...pauseMeta(inputRequired.outlet, 0, options.meta),
+        [WF_REQUESTED_ID_KEY]: wfid,
+      }),
     },
   )
   return {
