@@ -1,3 +1,10 @@
+## [0.8.24](https://github.com/wooksjs/wooksjs/compare/v0.8.23...v0.8.24) (2026-12-24)
+
+
+### Bug Fixes
+
+* a refused WebSocket upgrade answers with its status, clearer error for a pause without outlet ([71ef947](https://github.com/wooksjs/wooksjs/commit/71ef9474fdbe4da95f6d5f36e890f48515b96f77))
+* close() of an app that never listened resolves ([b70986d](https://github.com/wooksjs/wooksjs/commit/b70986dcfe31fd33407825ffa2fdbebeaa0033cc))
 ## [0.8.23](https://github.com/wooksjs/wooksjs/compare/v0.8.22...v0.8.23) (2026-12-24)
 
 
