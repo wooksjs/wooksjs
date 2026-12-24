@@ -1,3 +1,22 @@
+## [0.8.27](https://github.com/wooksjs/wooksjs/compare/v0.8.26...v0.8.27) (2026-12-24)
+
+
+### Bug Fixes
+
+* **event-cli:** an alias takes optional arguments and wildcards; a thrown text is printed ([5e6823a](https://github.com/wooksjs/wooksjs/commit/5e6823a003c2ebb67dd2f498a220bd370a9e8b5e))
+* **event-http:** a body set with setBody() is sent when the handler returns nothing ([fb2ff5a](https://github.com/wooksjs/wooksjs/commit/fb2ff5a9906f1103b3e1cf53dcd553ba8d4f4cab))
+* **event-http:** cookies and Vary of the framework in front are kept next to ours ([9f9258a](https://github.com/wooksjs/wooksjs/commit/9f9258aa5531e6a8b16aef4333ae90d16034aedf))
+* **event-http:** forwardHeaders takes header names in any case ([97bd8db](https://github.com/wooksjs/wooksjs/commit/97bd8db4edd7baa3dfc6247e686bce6142db99ab))
+* **event-wf:** mintWfToken names the missing outlet; JSDoc names the current docs pages ([ff1e52b](https://github.com/wooksjs/wooksjs/commit/ff1e52b50c57c5d10a60b9f996d068b872efd069))
+* **event-wf:** plain step id next to a pattern, live indexes() on start, free type of the next input ([943b45b](https://github.com/wooksjs/wooksjs/commit/943b45b126fa4e9716bb65de4ba710305e1e52ec))
+* **event-wf:** the trigger passes body errors on and awaits initialContext ([0150ca6](https://github.com/wooksjs/wooksjs/commit/0150ca6ad15ed598fdc126046984ee8f773e1335))
+* **event-ws:** a returned error refuses the upgrade; listen() answers plain HTTP with 426 ([d78eec3](https://github.com/wooksjs/wooksjs/commit/d78eec3202bec4d01355d647c378bfe0da0098bb))
+* **event-ws:** message events named like HTTP methods get routes of their own; getLogger() topics ([f8b867f](https://github.com/wooksjs/wooksjs/commit/f8b867fa761a8f6b828de535cdc7b5558bcf4203))
+
+
+### Features
+
+* **event-wf:** the workflow token cookie is Secure over HTTPS, token.secure sets it ([000e0c1](https://github.com/wooksjs/wooksjs/commit/000e0c1fa9a7b1e52ef8c99726eb0473f1ac1f51))
 ## [0.8.26](https://github.com/wooksjs/wooksjs/compare/v0.8.25...v0.8.26) (2026-12-24)
 
 
