@@ -12,8 +12,8 @@ const RESULTS = [
 
 const POINTS = [
     'Any function reads the request itself, without req as a parameter',
-    'Nothing is parsed before you ask for it, and never twice',
-    'Your own functions work for WebSocket, CLI and workflows too',
+    'Cookies and the body are parsed only when you ask for them, and never twice',
+    'Logic that is not tied to HTTP works for WebSocket, CLI and workflows too',
 ]
 
 const format = (value: number) => value.toLocaleString('en-US')
@@ -34,7 +34,7 @@ const format = (value: number) => value.toLocaleString('en-US')
                 <a href="/benchmarks/wooks-http">See the whole benchmark</a>
             </SectionHead>
             <div>
-                <p class="chart">Requests per second, average over a mix of 20 typical API requests</p>
+                <p class="chart">Requests per second for a mix of 20 typical API requests</p>
                 <dl>
                     <div v-for="[name, value] in RESULTS" :key="name" :class="{ wooks: name === 'Wooks' }">
                         <dt>{{ name }}</dt>
@@ -45,7 +45,7 @@ const format = (value: number) => value.toLocaleString('en-US')
                     </div>
                 </dl>
                 <p>
-                    Measured in December 2026 on an M4 MacBook Air: Wooks 0.8.11, Fastify 5.12.8, Hono 4.13.23, h3 2.0.8, Express 5.3.0.
+                    Common requests count more in the mix. Measured in December 2026 on an M4 MacBook Air: Wooks 0.8.11, Fastify 5.12.8, Hono 4.13.23, h3 2.0.8, Express 5.3.0.
                     When the signed-in requests also make a simulated Redis call, Fastify handles 1.11 times as many
                     requests as Wooks.
                 </p>
