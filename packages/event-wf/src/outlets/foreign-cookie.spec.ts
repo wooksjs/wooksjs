@@ -8,6 +8,7 @@ import {
   outletHttp,
 } from '@prostojs/wf/outlets'
 import type { WfStateStrategy } from '@prostojs/wf/outlets'
+import { StepRetriableError } from '@prostojs/wf'
 import { prepareTestHttpContext, useResponse } from '@wooksjs/event-http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearGlobalWooks } from 'wooks'
@@ -132,6 +133,37 @@ describe('a cookie token of another workflow than the requested wfid counts as a
     const other = (await post({ wfid: 'login' })).cookie!
     const named = await post({ wfid: 'login', wfs: other, input: { v: 1 } })
     expect(named.result).toEqual({ finished: true })
+  })
+
+  // WHY: a client repeats a start that failed (the database was away) as it sent it, with `wfid`
+  // and `input`. Without the data the run could never get past its first step.
+  it('a start that failed at its first step takes its input again; a later step does not', async () => {
+    const { app, post } = setup()
+    let down = true
+    const seen: unknown[] = []
+    app.step('save', {
+      handler: () => {
+        seen.push(useWfState().input())
+        if (down) throw new StepRetriableError(new Error('away'))
+      },
+    })
+    app.flow('first', ['save'])
+    app.flow('second', ['login', 'save'])
+
+    const failed = await post({ wfid: 'first', input: { v: 1 } })
+    expect(failed.result.error).toBe('away')
+    await post({ wfid: 'first', input: { v: 1 } }, failed.cookie)
+    down = false
+    const done = await post({ wfid: 'first', input: { v: 1 } }, failed.cookie)
+    expect(done.result).toEqual({ finished: true })
+    expect(seen).toEqual([{ v: 1 }, { v: 1 }, { v: 1 }])
+
+    down = true
+    seen.length = 0
+    const later = await post({ wfid: 'second', input: { v: 1 } })
+    expect(later.result.error).toBe('away')
+    await post({ wfid: 'second', input: { v: 1 } }, later.cookie)
+    expect(seen).toEqual([undefined, undefined])
   })
 
   it('beforeResume is not asked about a token that is not resumed', async () => {

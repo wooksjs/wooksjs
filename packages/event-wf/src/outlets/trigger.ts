@@ -146,6 +146,11 @@ export async function handleWfOutletRequest(
 /** Stands in for an outlet when a step failed with a retriable error. */
 const ERROR_OUTLET = { name: 'error' }
 
+/** Whether the run waits because its first step failed: it has asked for nothing yet. */
+function isFailedStart({ meta, indexes }: WfState): boolean {
+  return meta?.outlet === ERROR_OUTLET.name && indexes.every((index) => index === 0)
+}
+
 function errorAnswer(output: { error?: Error; errorList?: unknown }): Record<string, unknown> {
   return { error: output.error?.message, errorList: output.errorList }
 }
@@ -334,8 +339,9 @@ async function runTrigger(
     // client's own handle; otherwise the restored old one (restoreOnError) or none.
     try {
       const output = await deps.resume(state, {
-        // Sent for a start: the sender does not know of the run behind its cookie.
-        input: mayBeForeign ? undefined : input,
+        // Sent for a start: the sender does not know of the run behind its cookie. Unless that
+        // start failed: then the same data is sent again.
+        input: mayBeForeign && !isFailedStart(state) ? undefined : input,
         eventContext: ctx,
         strategy: { name: unwrapped.name },
       })
