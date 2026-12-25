@@ -66,9 +66,9 @@ It matters for requests that you refuse: a body that nobody reads costs nothing,
 
 ## Where the others are better
 
-- **Validation.** Fastify checks bodies, queries and parameters by a JSON schema, and [derives the types](https://fastify.dev/docs/latest/Reference/Type-Providers/) of the handler from it. With Wooks you call a validation library yourself. [Moost](https://moost.org) adds it on top of Wooks.
+- **Validation.** Fastify checks bodies, queries and parameters by a JSON schema, and [derives the types](https://fastify.dev/docs/latest/Reference/Type-Providers/) of the handler from it. With Wooks you call a validation library yourself. [Moost](https://moost.org/validation/) adds it on top of Wooks.
 - **Plugins.** [Fastify](https://fastify.dev/ecosystem/) and [Express](https://expressjs.com/en/resources/middleware.html) have ready-made ones for logins, sessions, rate limits, API descriptions and more. For Wooks there are only the packages on this site.
-- **A guard for the whole app.** In all three, one hook or middleware can protect every route. In Wooks, each handler calls the check, and one that forgets it is open.
+- **A guard for the whole app.** In all three, one hook or middleware can protect every route. In Wooks, each handler calls the check, and one that forgets it is open. With Moost, you can [protect the whole app](https://moost.org/webapp/guards#protect-the-whole-app-with-public-routes).
 - **Runtimes.** h3 [runs](https://h3.dev/guide) on Deno, Bun, Cloudflare Workers and others. Wooks needs the modules of Node.js. It [runs in Bun and Deno](./custom-server#bun-and-deno), but not where these modules are missing.
 - **Speed.** In our [benchmark](/benchmarks/wooks-http), Fastify is the fastest, with Wooks close behind it, then Hono, h3 and Express. When every handler behind a login also makes a simulated Redis call, the distance to Fastify grows. The [router](/benchmarks/router) of h3 is faster than ours for short paths, and slower for long ones.
 - **Size of the community.** Wooks is a small project. You will find few answers and few colleagues who know it already.

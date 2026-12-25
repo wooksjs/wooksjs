@@ -131,6 +131,8 @@ server.listen(3000)
 - **Catch errors**, as above. Wooks does not answer an error in this function, and an error that nobody catches stops the process.
 - To use it together with Vite, create Vite with `appType: 'custom'`, let `vite.middlewares(req, res, next)` answer the files, and render in `next`.
 
+In an app with Moost, its [Vite plugin](https://moost.org/webapp/vite) does all of this: the development server, the build, and [pages rendered on the server](https://moost.org/webapp/ssr).
+
 ## Bun and Deno
 
 `app.listen()` works in both. If you want to use the server of the runtime instead, it gives you a `Request` and takes a `Response`. That is [`app.fetch()`](./fetch):

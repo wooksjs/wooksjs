@@ -12,7 +12,7 @@ The command asks for which agents it should install the skill. Restart the agent
 
 You do not have to call the skill. The agent loads it when your task is about Wooks, and reads only the parts that this task needs.
 
-If you use [Moost](https://moost.org) on top of Wooks, install its skill too:
+If you use [Moost](https://moost.org/moost/what) on top of Wooks, install its skill too:
 
 ```bash
 npx skills add moostjs/moostjs

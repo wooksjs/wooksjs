@@ -55,6 +55,8 @@ app.delete('/orders/:id', async () => {
 - Do not take a name from the request without a proof. `useAuthorization().basicCredentials()` only reads what the client has written: compare the password too.
 :::
 
+You do not have to write the sign-in yourself. Aooth stores passwords and keeps sessions, also [without a framework](https://aooth.moost.org/auth/plain-node).
+
 ## Pages of a list
 
 This composable reads `?page=2&size=50` and refuses what makes no sense:
