@@ -35,7 +35,7 @@ The same version was loaded from two places. The program goes on, but often fail
 
 The usual cause is a bundler, mostly in a build for server-side rendering: it puts one part of these packages into the bundle and leaves another part in `node_modules`. The two paths in the message show where the copies are.
 
-**Keep them all on one side.** Either everything goes into the bundle or everything stays outside: `wooks`, all `@wooksjs/*` packages, [Moost](https://moost.org) if you use it, and every library that depends on them. In Vite, to bundle them:
+**Keep them all on one side.** Either everything goes into the bundle or everything stays outside: `wooks`, all `@wooksjs/*` packages, [Moost](https://moost.org/moost/what) if you use it, and every library that depends on them. In Vite, to bundle them:
 
 ```ts
 // vite.config.ts

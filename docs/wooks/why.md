@@ -40,8 +40,8 @@ In our [benchmark](/benchmarks/wooks-http) with a mix of typical requests, Wooks
 
 ## When not to
 
-- **You need code that runs before every handler.** Wooks has no middleware. A handler that forgets to call `useUser()` is open to everybody. [Moost](https://moost.org) has interceptors for whole controllers and apps.
+- **You need code that runs before every handler.** Wooks has no middleware. A handler that forgets to call `useUser()` is open to everybody. Moost has [interceptors](https://moost.org/moost/interceptors) for whole controllers and apps.
 - **You need ready-made plugins.** Express and Fastify have many, for logins, sessions, API descriptions and more. With Wooks you connect libraries yourself.
-- **You want requests checked by a schema** as part of the framework: [Fastify does this](https://fastify.dev/docs/latest/Reference/Validation-and-Serialization/).
+- **You want requests checked by a schema** as part of the framework: [Fastify does this](https://fastify.dev/docs/latest/Reference/Validation-and-Serialization/), and [Moost](https://moost.org/validation/) does it on top of Wooks.
 - **You deploy to a runtime without Node's modules.** Wooks needs `node:http`, `node:async_hooks` and others. Hono and h3 are made for many runtimes.
 - **You want a big community.** Wooks is a small project. You will find few answers and few colleagues who know it already.

@@ -116,7 +116,7 @@ app.get('/orders', async () => {
 | `basicCredentials()` | `{ username, password }` for the scheme `Basic`, otherwise `null`. Read as UTF-8; the password may contain colons |
 
 ::: warning
-These functions only read the header. Whether the token or the password is right is for you to check.
+These functions only read the header. Whether the token or the password is right is for you to check, or for a library such as [Aooth](https://aooth.moost.org/auth/credentials#check-a-request).
 :::
 
 To use the same check in many handlers, put it into a [composable of your own](../more-hooks).

@@ -45,7 +45,7 @@ To build an app step by step, follow the [Quick Start](/wooks/quick-start).
 
 ## What it is not
 
-- **No controllers and no dependency injection.** [Moost](https://moost.org) adds them on top of Wooks.
+- **No controllers and no dependency injection.** [Moost](https://moost.org/moost/what) adds them on top of Wooks.
 - **No check of your data.** The type you give to `parseBody<T>()` is not verified at run time.
 - **Not a database layer and not a UI framework.** Use any library you like.
 

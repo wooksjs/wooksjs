@@ -48,7 +48,7 @@ PUT /orders/7                         → 428  Send If-Match
 Without the check for a missing header, a client that does not send `If-Match` would still overwrite everything.
 
 ::: warning Check once more in the database
-Two requests can pass this check at the same moment. Let the write itself depend on the version, for example `UPDATE … WHERE id = ? AND version = ?`, and answer `412` if it changed no row.
+Two requests can pass this check at the same moment. Let the write itself depend on the version, for example `UPDATE … WHERE id = ? AND version = ?`, and answer `412` if it changed no row. In Atscript DB, a [version field](https://db.atscript.dev/api/versioning) does this for you.
 :::
 
 ## Keep the tag strong

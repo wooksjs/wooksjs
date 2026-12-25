@@ -46,7 +46,7 @@ Data from outside has no type until you give it one. These type arguments are no
 | `useWsMessage<Order>()` | what the client sent |
 | `useWfState().ctx<State>()`, `.input<Input>()` | the state of a [workflow](/wf/) and what was sent to it |
 
-A client can send anything. Check the data before you use it, by hand or with a validation library:
+A client can send anything. Check the data before you use it, by hand or with a validation library such as [Atscript](https://atscript.dev/packages/typescript/validation):
 
 ```ts
 import { HttpError } from '@wooksjs/event-http'

@@ -96,13 +96,13 @@ A part that is missing in the request is missing in the parameters. After an opt
 
 ## Which route wins
 
-The order in which you register routes does not matter, except between two that fit equally well.
+The order in which you register routes matters only between two that fit equally well.
 
 1. A path without parameters: `/orders/latest`.
 2. A path with parameters: `/orders/:id`.
-3. A path with a wildcard or an optional part. The one with the longer fixed start comes first: `/static/assets/*` before `/static/*`.
+3. A path with an optional part, then one with a wildcard.
 
-Two paths with parameters that both match: the one registered first. So register `/orders/:id(\\d+)` before `/orders/:slug`. An exception is an expression that may match a slash, such as `(.+)`: it is tried after the plain parameters.
+Within 2 and 3, the path with more fixed text wins: `/static/assets/*` before `/static/*`. If that is equal too, the one registered first wins. So register `/orders/:id(\\d+)` before `/orders/:slug`. An exception is an expression that may match a slash, such as `(.+)`: it is tried after the plain parameters.
 
 If you register the same path twice, both handlers form a chain: the second one runs only if the first one throws. See [Multiple handlers on one route](./errors#multiple-handlers-on-one-route).
 

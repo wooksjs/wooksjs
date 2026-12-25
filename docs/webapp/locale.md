@@ -57,7 +57,7 @@ Always compare a value from a cookie or the query with your list, as here. The c
 
 ## Error messages in the language of the client
 
-Throw errors with a [`code` and `params`](./errors#error-codes-and-params), and translate them in one place:
+Throw errors with a [`code` and `params`](./errors#error-codes-and-params), and translate them in one place. `MIN_LENGTH` is one of the [codes](https://atscript.dev/packages/typescript/validation-reference#error-codes) that Atscript gives its validation errors:
 
 ```ts
 import { createHttpApp, HttpError, useAcceptLanguage, useLocale } from '@wooksjs/event-http'

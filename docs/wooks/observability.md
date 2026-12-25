@@ -76,4 +76,4 @@ There is one injector per process. `getContextInjector()` returns it, or `null`.
 
 ## With Moost
 
-An app with [Moost](https://moost.org) needs none of this. [`@moostjs/otel`](https://moost.org/otel/) creates the spans and the metrics, also for interceptors and handlers.
+An app with [Moost](https://moost.org/moost/what) needs none of this. [`@moostjs/otel`](https://moost.org/otel/) creates the spans and the metrics, also for interceptors and handlers.

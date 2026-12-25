@@ -89,6 +89,8 @@ http.listen(3000)
 
 `users` and `mailer` are your own services. To try the page, let `mailer.send()` write to the console. `state.ts` exports a strategy like the one in [Forms over HTTP](./outlets#the-route), with a [real store](./state) before you go live.
 
+If you use Moost, you do not have to write this one: Aooth has the [password recovery](https://aooth.moost.org/moost/recovery) ready, and the [invitations](https://aooth.moost.org/moost/invites) too.
+
 ### What happens
 
 ```
@@ -122,7 +124,7 @@ POST /recovery   {"wfs":"default.644a09aa-…"}
 - **Nobody learns who has an account.** An unknown address gets the same answer, and an email without a link.
 - **Opening the link changes nothing.** Mail programs and virus scanners open links to check them. The password changes only when the form is sent.
 
-Limit how often one address and one client can ask for an email, or your server can be used to flood a mailbox.
+Limit how often one address and one client can ask for an email, or your server can be used to flood a mailbox. The [`RateLimiter`](https://aooth.moost.org/auth/rate-limit) of Aooth counts this for you, also without Moost.
 
 ::: warning Always put a form behind a link
 A step after the link that acts at once, without a form, is carried out by the first mail scanner that opens the link.

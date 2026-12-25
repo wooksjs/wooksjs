@@ -20,7 +20,7 @@ app.post('/orders', async () => {
 ```
 
 ::: warning
-The type in `parseBody<…>()` is only a promise to the compiler. The client can send anything, also `null`, so check the values.
+The type in `parseBody<…>()` is only a promise to the compiler. The client can send anything, also `null`, so check the values: by hand, as here, or with a validation library. With [Atscript](https://atscript.dev/packages/typescript/validation), the type and the check come from one file.
 :::
 
 ## What you get

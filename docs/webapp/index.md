@@ -77,4 +77,4 @@ If you have not used Wooks before, start with the [Quick Start](/wooks/quick-sta
 - [HTTP API](./api): all options and exports.
 - [Benchmarks](/benchmarks/wooks-http)
 
-If you want controllers and dependency injection on top of this, look at [Moost](https://moost.org).
+If you want controllers and dependency injection on top of this, look at [Moost](https://moost.org/webapp/).
