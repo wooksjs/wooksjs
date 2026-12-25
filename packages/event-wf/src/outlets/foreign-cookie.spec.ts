@@ -120,6 +120,20 @@ describe('a cookie token of another workflow than the requested wfid counts as a
     expect(recover.cookie).toBeUndefined()
   })
 
+  // WHY: a page that starts with `{ wfid, input }` cannot see the httpOnly cookie. Its start data
+  // answered whatever step the run waited at, so a foreign page could open it and confirm.
+  it('the input of a start is no answer to the run that the cookie continues', async () => {
+    const { post } = setup()
+    const waiting = await post({ wfid: 'login' })
+    const again = await post({ wfid: 'login', input: { v: 1 } }, waiting.cookie)
+    expect(again.result.step).toBe('login')
+    // the answer comes without a `wfid`, or with the token itself
+    expect((await post({ input: { v: 1 } }, again.cookie)).result).toEqual({ finished: true })
+    const other = (await post({ wfid: 'login' })).cookie!
+    const named = await post({ wfid: 'login', wfs: other, input: { v: 1 } })
+    expect(named.result).toEqual({ finished: true })
+  })
+
   it('beforeResume is not asked about a token that is not resumed', async () => {
     const beforeResume = vi.fn()
     const { post } = setup({ beforeResume })
@@ -161,9 +175,7 @@ describe('a cookie token of the requested workflow is resumed: one run, not two'
     const started = await post({ wfid: first })
     const resumed = await post({ wfid: again }, started.cookie)
     expect(resumed.cookie).toBe(started.cookie)
-    expect((await post({ wfid: again, input: { v: 1 } }, started.cookie)).result).toEqual({
-      finished: true,
-    })
+    expect((await post({ input: { v: 1 } }, started.cookie)).result).toEqual({ finished: true })
   })
 
   it.each([

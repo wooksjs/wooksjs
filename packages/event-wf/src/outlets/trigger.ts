@@ -334,7 +334,8 @@ async function runTrigger(
     // client's own handle; otherwise the restored old one (restoreOnError) or none.
     try {
       const output = await deps.resume(state, {
-        input,
+        // Sent for a start: the sender does not know of the run behind its cookie.
+        input: mayBeForeign ? undefined : input,
         eventContext: ctx,
         strategy: { name: unwrapped.name },
       })

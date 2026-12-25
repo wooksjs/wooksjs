@@ -147,7 +147,7 @@ The browser sends the cookie with every request, also with one that has nothing 
 |---|---|---|
 | no `wfid` | valid | the run goes on |
 | no `wfid` | dead or broken | 410, the cookie stays. A form that is sent twice thus does not lose the token of the first request |
-| the `wfid` the run was started with | valid | the run goes on |
+| the `wfid` the run was started with | valid | the step where the run waits is shown again. An `input` in the request is not taken as the answer: it was meant for a start |
 | another `wfid` | valid | a new run starts. `approve/9` does not continue `approve/7` |
 | any `wfid` | dead or broken | a new run starts |
 | any or no `wfid` | of a workflow that this trigger [refuses](./access) | ignored: a new run starts, or without a `wfid` 400 `WF_MISSING` |
@@ -157,7 +157,7 @@ The browser sends the cookie with every request, also with one that has nothing 
 - A token in the body or the query is never ignored.
 
 ::: warning Send `wfid` only to start
-A request with `wfid` starts a new run when the token is gone. So a client that resumes with `wfid`, for example after a reload, can start a second run while another request of the first one is still on its way. Wait for the answer first.
+The answer to a step is sent without `wfid`. A request with `wfid` starts a new run when the token is gone. So a client that resumes with `wfid`, for example after a reload, can start a second run while another request of the first one is still on its way. Wait for the answer first.
 :::
 
 ## Next

@@ -19,11 +19,7 @@ describe.runIf(distAvailable)('event-wf dist externalization', () => {
   const dist = distAvailable ? readFileSync(distPath, 'utf8') : ''
 
   it('does not inline classes re-exported from @prostojs/wf/outlets', () => {
-    for (const name of [
-      'HandleStateStrategy',
-      'EncapsulatedStateStrategy',
-      'WfStateStoreMemory',
-    ]) {
+    for (const name of ['HandleStateStrategy', 'EncapsulatedStateStrategy', 'WfStateStoreMemory']) {
       expect(dist, `'${name}' class body was inlined into the bundle`).not.toMatch(
         new RegExp(`var ${name} = class`),
       )
