@@ -52,7 +52,8 @@ run()
 
 async function generateTypes() {
     step('Generating Types')
-    await $`npx tsc`.nothrow()
+    // a type error anywhere in the workspace fails the build
+    await $({ stdio: 'inherit' })`npx tsc`
 
     for (const ws of workspaces) {
         await $`mkdir -p ./packages/${ws}/dist && rsync -a ./.types/${ws}/src/ ./packages/${ws}/dist --delete`
