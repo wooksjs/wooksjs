@@ -1,3 +1,16 @@
+## [0.8.28](https://github.com/wooksjs/wooksjs/compare/v0.8.27...v0.8.28) (2026-12-25)
+
+
+### Bug Fixes
+
+* **event-wf:** a failed start is recorded, not read from the step position ([8d87349](https://github.com/wooksjs/wooksjs/commit/8d87349bf2309d803cde57f65bfd7f7fd4778802))
+* **event-wf:** a start that failed at its first step takes its input again ([5a90d43](https://github.com/wooksjs/wooksjs/commit/5a90d437a3ac7867ba9d1cbb016941ef0fee4a24))
+* **event-wf:** the input of a start is no answer to the run that a cookie continues ([37edd9b](https://github.com/wooksjs/wooksjs/commit/37edd9bb6ddb62c70f26bf82c972253a431bbb99))
+
+
+### Features
+
+* **event-wf:** the answer of a retriable error says whether to send the input again ([fc45f3a](https://github.com/wooksjs/wooksjs/commit/fc45f3af004fa0244bdbd6f46a7977edf53aeebd))
 ## [0.8.27](https://github.com/wooksjs/wooksjs/compare/v0.8.26...v0.8.27) (2026-12-24)
 
 
