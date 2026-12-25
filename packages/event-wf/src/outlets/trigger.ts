@@ -146,9 +146,11 @@ export async function handleWfOutletRequest(
 /** Stands in for an outlet when a step failed with a retriable error. */
 const ERROR_OUTLET = { name: 'error' }
 
-/** Whether the run waits because its first step failed: it has asked for nothing yet. */
-function isFailedStart({ meta, indexes }: WfState): boolean {
-  return meta?.outlet === ERROR_OUTLET.name && indexes.every((index) => index === 0)
+/** `state.meta` flag: the step that got the input of the start failed. Gone with the next pause. */
+const FAILED_START_KEY = '__wfFailedStart'
+
+function isFailedStart({ meta }: { meta?: Record<string, unknown> }): boolean {
+  return meta?.[FAILED_START_KEY] === true
 }
 
 /** `resendInput`: whether the step that failed is the one that got the request's `input`. */
@@ -462,6 +464,10 @@ async function runTrigger(
       }
       // After the hook, which neither sees nor sets it
       const stateToStore = withRequestedId(stateWithMeta, startedWith)
+      const { resendInput } = output as { resendInput?: boolean }
+      if (resendInput && !output.inputRequired && (!incoming || isFailedStart(incoming))) {
+        stateToStore.meta = { ...stateToStore.meta, [FAILED_START_KEY]: true }
+      }
       const newRaw = await finalStrategy.persist(
         stateToStore,
         pausePersistOptions(output.expires, minted),

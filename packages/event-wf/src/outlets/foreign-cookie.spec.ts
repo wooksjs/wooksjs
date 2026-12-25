@@ -160,12 +160,48 @@ describe('a cookie token of another workflow than the requested wfid counts as a
     expect(done.result).toEqual({ finished: true })
     expect(seen).toEqual([{ v: 1 }, { v: 1 }, { v: 1 }])
 
+    // the first step that runs is the second one of the flow
+    app.flow('skips', [{ id: 'login', condition: () => false }, 'save'])
+    down = true
+    seen.length = 0
+    const skipped = await post({ wfid: 'skips', input: { v: 1 } })
+    down = false
+    await post({ wfid: 'skips', input: { v: 1 } }, skipped.cookie)
+    expect(seen).toEqual([{ v: 1 }, { v: 1 }])
+
     down = true
     seen.length = 0
     const later = await post({ wfid: 'second', input: { v: 1 } })
     expect(later.result.error).toBe('away')
     await post({ wfid: 'second', input: { v: 1 } }, later.cookie)
     expect(seen).toEqual([undefined, undefined])
+  })
+
+  // WHY: the step has shown a form, so what a start sends is not the answer to it.
+  it('a submit that failed at the first step does not take the input of a start', async () => {
+    const { app, post } = setup()
+    let down = true
+    const seen: unknown[] = []
+    app.step('form', {
+      handler: () => {
+        const input = useWfState().input()
+        if (!input) {
+          return outletHttp({ step: 'form' })
+        }
+        if (down) {
+          throw new StepRetriableError(new Error('away'))
+        }
+        seen.push(input)
+      },
+    })
+    app.flow('form', ['form'])
+    const shown = await post({ wfid: 'form' })
+    const failed = await post({ input: { mine: 1 } }, shown.cookie)
+    expect(failed.result).toMatchObject({ error: 'away', resendInput: true })
+    down = false
+    const foreign = await post({ wfid: 'form', input: { theirs: 1 } }, shown.cookie)
+    expect(foreign.result.step).toBe('form')
+    expect(seen).toEqual([])
   })
 
   it('beforeResume is not asked about a token that is not resumed', async () => {
