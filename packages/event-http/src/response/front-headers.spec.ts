@@ -27,7 +27,7 @@ async function answer(front: Record<string, string | string[]>, handler: () => u
       res.setHeader(name, value)
     }
     cb(req, res)
-  }).listen(0)
+  }).listen(0, '127.0.0.1')
   closers.push(() => server.close())
   await new Promise((resolve) => server.once('listening', resolve))
   const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
