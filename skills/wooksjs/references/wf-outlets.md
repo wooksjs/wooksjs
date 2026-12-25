@@ -162,7 +162,7 @@ Any custom outlet whose resumer is a different principal than the HTTP caller MU
 
 `deliver()` returns a `WfOutletResult`: `response` (the body), `status`, `headers`, `cookies` (`{ name: { value, options } }`), all set on the HTTP answer. The token is merged only into an object; without a `response` the body is `{ "waiting": true }` WITHOUT a token.
 
-A step that throws `StepRetriableError(error, errorList?)` answers `{ error, errorList }` with the token and the usual status (201 for a POST): the client checks `error`, and a request with that token runs the failed step again. The error text goes to the client. `beforePersist` sees it with `outlet: 'error'`; `renderEnvelope` is not called. With `outletHttp(form)` as third argument the client gets that form and NOT the error text; any other value there is a 500.
+A step that throws `StepRetriableError(error, errorList?)` answers `{ error, errorList, resendInput }` with the token and the usual status (201 for a POST): the client checks `error`, and a request with that token runs the failed step again. `resendInput: true` = the failed step is the one that got the request's `input`, so send it again; `false` = send the token alone (an earlier step used the `input`). The error text goes to the client. `beforePersist` sees it with `outlet: 'error'`; `renderEnvelope` is not called. With `outletHttp(form)` as third argument the client gets that form and NOT the error text; any other value there is a 500.
 
 ---
 

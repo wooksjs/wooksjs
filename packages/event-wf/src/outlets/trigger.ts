@@ -151,8 +151,17 @@ function isFailedStart({ meta, indexes }: WfState): boolean {
   return meta?.outlet === ERROR_OUTLET.name && indexes.every((index) => index === 0)
 }
 
-function errorAnswer(output: { error?: Error; errorList?: unknown }): Record<string, unknown> {
-  return { error: output.error?.message, errorList: output.errorList }
+/** `resendInput`: whether the step that failed is the one that got the request's `input`. */
+function errorAnswer(output: {
+  error?: Error
+  errorList?: unknown
+  resendInput?: boolean
+}): Record<string, unknown> {
+  return {
+    error: output.error?.message,
+    errorList: output.errorList,
+    resendInput: output.resendInput,
+  }
 }
 
 /** The status, headers and cookies an outlet answers with, next to its `response`. */

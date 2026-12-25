@@ -473,9 +473,14 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
       throw new Error(`Unknown schemaId: ${schemaId}`)
     }
     let firstStep = true
+    /** No step has finished yet, so none has used up `input`. */
+    let inputOpen = input !== undefined
     const _spy: TWorkflowSpy<T, I, IR> = (...args) => {
       if (spy) {
         spy(...args)
+      }
+      if (args[0] === 'step' && !args[2].interrupt) {
+        inputOpen = false
       }
       if (firstStep && args[0] === 'step') {
         // cleanup input after the first step
@@ -507,6 +512,9 @@ export class WooksWf<T = any, IR = any> extends WooksAdapterBase {
           input,
           spy: _spy,
         })
+    if (result.error) {
+      ;(result as { resendInput?: boolean }).resendInput = inputOpen
+    }
     if (result.state && Object.keys(flowParams).length > 0) {
       // Persist the flow's route params with the state so a resume (which
       // dispatches by registered id, e.g. 'user/:id') restores them.

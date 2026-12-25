@@ -144,7 +144,9 @@ describe('a cookie token of another workflow than the requested wfid counts as a
     app.step('save', {
       handler: () => {
         seen.push(useWfState().input())
-        if (down) throw new StepRetriableError(new Error('away'))
+        if (down) {
+          throw new StepRetriableError(new Error('away'))
+        }
       },
     })
     app.flow('first', ['save'])

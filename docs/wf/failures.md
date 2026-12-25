@@ -46,11 +46,13 @@ wf.step('charge', {
 {
   "error": "The bank does not answer",
   "errorList": [{ "code": "BANK_DOWN" }],
+  "resendInput": false,
   "wfs": "default.79352050-…"
 }
 ```
 
 - A request with this token runs the failed step again. The steps before it do not run again.
+- `resendInput` is `true` when the failed step is the one that got the `input` of the request: send it again with the token. With `false` send only the token. An earlier step has used the `input`, and the failed one would take it as its own.
 - The status is the usual one, 201 for a POST, so the client has to look at `error`.
 - The text of the error you pass goes to the client. Do not put internals into it.
 - Leave out the third argument, `inputRequired`. With `outletHttp(form)` there, the client gets this form and **not** the error text and the details. Any other value is a 500.

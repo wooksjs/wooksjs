@@ -649,6 +649,8 @@ describe('handleWfOutletRequest', () => {
       app.step('charge', {
         handler: () => {
           if (down) {
+            {
+            }
             throw new StepRetriableError(new Error('bank is down'), ['later'])
           }
           useWfState().ctx<{ log: string[] }>().log.push('charge')
@@ -678,6 +680,59 @@ describe('handleWfOutletRequest', () => {
       expect(await again()).toEqual({ log: ['first', 'charge'] })
     },
   )
+
+  // WHY: a client repeats a failed request. Sent again to a later step, the input of an earlier
+  // one would be taken as the answer to it.
+  it('a retriable error says whether the input must be sent again', async () => {
+    const app = createWfApp()
+    let fails = ''
+    const seen: unknown[] = []
+    for (const id of ['one', 'two']) {
+      app.step(id, {
+        handler: () => {
+          seen.push([id, useWfState().input()])
+          if (fails === id) {
+            throw new StepRetriableError(new Error(`${id} failed`))
+          }
+          if (fails === `${id}, returned`) {
+            return new StepRetriableError(new Error(`${id} failed`))
+          }
+        },
+      })
+    }
+    app.flow('skips', [{ id: 'one', condition: () => false }, 'two'])
+    app.flow('both', ['one', 'two'])
+    const deps = makeDeps(app)
+    const config = makeConfigOf('body')
+    const send = async (body: Record<string, unknown>) =>
+      (await postWf(body)(() => handleWfOutletRequest(config, deps))) as Record<string, unknown>
+    const input = { v: 1 }
+    const resend = async (wfid: string, step: string, sent: Record<string, unknown>) => {
+      fails = step
+      const answer = await send({ wfid, ...sent })
+      expect(answer.error).toContain('failed')
+      return answer.resendInput
+    }
+
+    expect(await resend('both', 'one', { input })).toBe(true)
+    expect(await resend('both', 'one, returned', { input })).toBe(true)
+    expect(await resend('both', 'one', {})).toBe(false)
+    expect(await resend('both', 'two', { input })).toBe(false)
+    expect(await resend('skips', 'two', { input })).toBe(true)
+
+    // the same on a resume: the step that got the answer fails, or one after it
+    fails = 'one'
+    let { wfs } = await send({ wfid: 'both' })
+    expect((await send({ wfs, input })).resendInput).toBe(true)
+    fails = 'two'
+    const later = await send({ wfs, input })
+    expect(later.resendInput).toBe(false)
+    seen.length = 0
+    fails = ''
+    ;({ wfs } = later)
+    await send({ wfs })
+    expect(seen).toEqual([['two', undefined]])
+  })
 
   it('custom out-of-band outlet with cookie-write: token not set in cookie', async () => {
     const { deps, flowId } = buildCustomOutletRig(customOutOfBand, { target: '+1555' })
