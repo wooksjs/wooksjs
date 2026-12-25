@@ -649,8 +649,6 @@ describe('handleWfOutletRequest', () => {
       app.step('charge', {
         handler: () => {
           if (down) {
-            {
-            }
             throw new StepRetriableError(new Error('bank is down'), ['later'])
           }
           useWfState().ctx<{ log: string[] }>().log.push('charge')
