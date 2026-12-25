@@ -237,8 +237,14 @@ describe('headers that survive the error path', () => {
             expect(res.headers.get(k), `${via}: ${k}`).toBe(v)
           }
           const cookies = res.headers.getSetCookie()
-          expect(cookies.some((c) => c.startsWith('session=abc')), `${via}: session cookie`).toBe(true)
-          expect(cookies.some((c) => c.startsWith('theme=dark')), `${via}: theme cookie`).toBe(true)
+          expect(
+            cookies.some((c) => c.startsWith('session=abc')),
+            `${via}: session cookie`,
+          ).toBe(true)
+          expect(
+            cookies.some((c) => c.startsWith('theme=dark')),
+            `${via}: theme cookie`,
+          ).toBe(true)
           expect(res.headers.get('cache-control'), via).toBe('no-store')
         }
       })

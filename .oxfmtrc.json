@@ -10,6 +10,8 @@
   "endOfLine": "lf",
   "ignorePatterns": [
     "docs",
+    "skills",
+    "CHANGELOG.md",
     "scripts",
     "explorations",
     "package-lock.json",

@@ -116,7 +116,11 @@ export class EventContext {
       return
     }
     // Try to write to a parent that has it (unless isolated)
-    if (this.parent && this._shouldTraverseParent(key._id) && this.parent._setIfExists(key._id, encoded)) {
+    if (
+      this.parent &&
+      this._shouldTraverseParent(key._id) &&
+      this.parent._setIfExists(key._id, encoded)
+    ) {
       return
     }
     // Not found in chain — write locally
