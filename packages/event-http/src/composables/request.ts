@@ -200,18 +200,28 @@ const isBodyStreamed = (ctx: EventContext) => ctx.has(bodyStreamedKey) && ctx.ge
 /** @internal The body as sent, already in memory (an in-process `fetch()`): read instead of `req`. */
 export const receivedBodyKey = key<Buffer>('http.receivedBody')
 
+/** What {@link useRequest}`().onLateBody()` was given, in that order. */
+const lateBodyChecksKey = key<Array<() => unknown>>('http.lateBodyChecks')
+
 /** @internal Exported for test pre-seeding — use {@link seedRawBody} instead. */
 export const rawBodySlot = cached(async (ctx: EventContext): Promise<Buffer> => {
   const req = ctx.get(httpKind.keys.req)
   if (isBodyStreamed(ctx)) {
     throw new Error(BODY_STREAMED)
   }
+  let body: Buffer
   try {
-    return await readBody(ctx, req)
+    body = await readBody(ctx, req)
   } catch (error) {
     refuseBody(ctx, req)
     throw error
   }
+  if (ctx.has(lateBodyChecksKey)) {
+    for (const check of ctx.get(lateBodyChecksKey)) {
+      await check()
+    }
+  }
+  return body
 })
 
 /** Refuses a body whose `Content-Encoding`s cannot be undone, or too many of them. */
@@ -605,6 +615,29 @@ export const useRequest = defineWook((ctx: EventContext) => {
     headers: req.headers,
     rawBody: () => ctx.get(rawBodySlot),
     /**
+     * For a guard: runs `check` when the body, still on its way now, is in and before anybody gets it
+     * from `rawBody()` or `parseBody()`. A client can hold its body back for minutes, and the user may
+     * lose a right meanwhile. When `check` throws, reading the body fails with that error.
+     *
+     * It does not run when the body is in already, is never read, or is read as a stream.
+     *
+     * @example
+     * ```ts
+     * await requireAdmin()
+     * onLateBody(requireAdmin)
+     * ```
+     */
+    onLateBody: (check: () => unknown): void => {
+      if (req.complete || ctx.has(receivedBodyKey)) {
+        return
+      }
+      if (ctx.has(lateBodyChecksKey)) {
+        ctx.get(lateBodyChecksKey).push(check)
+      } else {
+        ctx.set(lateBodyChecksKey, [check])
+      }
+    },
+    /**
      * The request body as a Node `Readable`, for uploads too large to keep in memory. It is read
      * from the client only as fast as the stream is consumed, and decompressed on the way.
      *
@@ -669,6 +702,8 @@ export const useRequest = defineWook((ctx: EventContext) => {
 export function seedRawBody(ctx: EventContext, raw: Buffer | string): void {
   ctx.setOwn(rawBodySlot, Promise.resolve(Buffer.isBuffer(raw) ? raw : Buffer.from(raw)))
   ctx.setOwn(bodyStreamedKey, false)
+  // the checks of a child are about its own body
+  ctx.setOwn(lateBodyChecksKey, [])
   if (ctx.parent) {
     // A `useRequest()` the parent already built is bound to the parent's body —
     // give the child its own instance so `rawBody()` resolves the seeded one.

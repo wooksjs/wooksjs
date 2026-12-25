@@ -78,7 +78,7 @@ Each one also takes the [event context](/wooks/advanced/wooks-context) as its la
 
 | Composable | Gives |
 |---|---|
-| [`useRequest()`](./composables/request#method-address-and-headers) | `raw`, `method`, `url`, `headers`, `reqId()`, `rawBody()`, `bodyStream(options?)`, `isCompressed()`, `getIp()`, `protocol()`, `host()`, `getIpList()`, and a `get…()` and `set…()` for each [body limit](./body-limits#one-route) |
+| [`useRequest()`](./composables/request#method-address-and-headers) | `raw`, `method`, `url`, `headers`, `reqId()`, `rawBody()`, `bodyStream(options?)`, `onLateBody(check)`, `isCompressed()`, `getIp()`, `protocol()`, `host()`, `getIpList()`, and a `get…()` and `set…()` for each [body limit](./body-limits#one-route) |
 | [`useHeaders()`](./composables/request#method-address-and-headers) | the request headers, with names in lower case |
 | [`useUrlParams()`](./composables/request#query-parameters) | `params()`, `toJson()`, `raw()` |
 | [`useCookies()`](./cookies#read) | `getCookie(name)`, `raw` |

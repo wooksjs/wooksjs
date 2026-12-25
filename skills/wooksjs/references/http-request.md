@@ -204,5 +204,6 @@ createHttpApp({ trustProxy: 1, proxyHeaders: 'forwarded' }) // RFC 7239 instead 
 
 - `rawBody()` returns `Promise<Buffer>` — `await` it. Consumed+cached: second call returns same buffer.
 - `rawBody()` decompresses gzip/deflate/brotli automatically; limits enforced.
+- `onLateBody(check)`: for guards. A client can hold its body back for minutes; `check` runs when a body still on its way is in, before `rawBody()`/`parseBody()` hand it out; a throw fails the read. Not for streams (`bodyStream`, `file`, `parts`), not when the body is in already.
 - `bodyStream(opts)`: `maxSize` (default `maxInflated`, counts sent AND inflated bytes; `maxCompressed`/`maxRatio` don't apply), `readTimeoutMs` = no bytes from the client (a slow consumer doesn't count). `413`/`415` known from headers throw at the call, later `413`/`408`/`400` fail the stream with the same `HttpError`; the client still gets the answer. ONCE only: 2nd `bodyStream()` / `rawBody()` after it throws; after `rawBody()` it streams the buffer. Files/forms → `useBody().file()` / `parts()` ([http-body.md](http-body.md)).
 - A child `EventContext` reads the PARENT's body through `rawBody()` unless seeded: `seedRawBody(childCtx, bytes)` (`@wooksjs/event-http`), or `seedBody()` from `@wooksjs/http-body` for a parsed value ([http-body.md](http-body.md)).

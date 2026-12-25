@@ -118,6 +118,34 @@ How `cached` and `defineWook` work is explained in [Write your own composables](
 
 A compressed body (gzip, deflate or brotli) is decompressed for you, by `rawBody()` and by `parseBody()`.
 
+## Check rights again when the body is slow {#late-body}
+
+A check at the start of a request runs before the body is there. A client can send its body slowly, for minutes, and the user may lose a right in that time. Give the check to `onLateBody()` too:
+
+```ts
+import { createHttpApp, HttpError, useAuthorization, useRequest } from '@wooksjs/event-http'
+import { useBody } from '@wooksjs/http-body'
+
+const tokens = new Set(['secret-1'])
+
+function requireToken() {
+  const { is, credentials } = useAuthorization()
+  if (!is('bearer') || !tokens.has(credentials() ?? '')) throw new HttpError(401)
+}
+
+const app = createHttpApp()
+
+app.post('/orders', async () => {
+  requireToken()
+  useRequest().onLateBody(requireToken)
+  return useBody().parseBody()
+})
+```
+
+The check runs once the body is in, before `parseBody()` or `rawBody()` gives it to anybody. If it throws, the client gets that error. It does not run when the whole body is in already at the moment you call `onLateBody()`.
+
+It does not run for a body that you read as a stream, with `bodyStream()`, `file()` or `parts()`. There, check again before you keep the result.
+
 ## Next
 
 - [File uploads](./uploads)

@@ -57,6 +57,7 @@ app.get('/search', () => useUrlParams().toJson())
 | `getIp()`, `protocol()`, `host()` | the client, see below |
 | `reqId()` | a UUID for this request, the same as `useEventId().getId()` |
 | `rawBody()`, `bodyStream()` | the bytes of the body, see [Parse the body](../body) and [File uploads](../uploads) |
+| `onLateBody(check)` | runs `check` again once a slow body is in, see [Check rights again](../body#late-body) |
 | `isCompressed()` | whether the body arrives with gzip, deflate or brotli |
 | `raw` | the `IncomingMessage` of Node.js |
 
