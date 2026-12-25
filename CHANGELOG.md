@@ -1,3 +1,9 @@
+## [0.8.29](https://github.com/wooksjs/wooksjs/compare/v0.8.28...v0.8.29) (2026-12-25)
+
+
+### Features
+
+* **event-http:** useRequest().onLateBody() runs a guard's check again once a slow body is in ([ad2649d](https://github.com/wooksjs/wooksjs/commit/ad2649d91349b919df0250599de7732f0c6c6a16))
 ## [0.8.28](https://github.com/wooksjs/wooksjs/compare/v0.8.27...v0.8.28) (2026-12-25)
 
 
