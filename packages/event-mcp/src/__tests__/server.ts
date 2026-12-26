@@ -4,7 +4,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { Client as OldClient } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport as OldTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { createHttpApp } from '@wooksjs/event-http'
-import type { WooksHttp } from '@wooksjs/event-http'
+import type { TWooksHttpOptions, WooksHttp } from '@wooksjs/event-http'
 import { afterEach, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import { Wooks } from 'wooks'
@@ -49,10 +49,11 @@ export async function startServer(
   setup: (mcp: WooksMcp, http: WooksHttp) => void,
   opts?: Partial<TWooksMcpOptions>,
   handle?: (mcp: WooksMcp) => unknown,
+  httpOpts: TWooksHttpOptions = {},
 ): Promise<TTestServer> {
   const log = createTestLogger()
   const wooks = new Wooks({ logger: log })
-  const http = createHttpApp({}, wooks)
+  const http = createHttpApp(httpOpts, wooks)
   const mcp = createMcpApp({ name: 'Test app', version: '1.2.3', ...opts }, http)
   setup(mcp, http)
   http.all('/mcp', () => (handle ? handle(mcp) : mcp.handle()))

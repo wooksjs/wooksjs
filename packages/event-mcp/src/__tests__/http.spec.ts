@@ -50,6 +50,15 @@ describe('HTTP', () => {
     expect(response.status).toBe(403)
   })
 
+  it('keeps the cache-control that the app has by default', async () => {
+    const { url } = await startServer(echo, {}, undefined, {
+      defaultHeaders: { 'cache-control': 'no-store' },
+    })
+    const response = await post(url, callOf('echo'))
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+
   it('applies the body limits of the request', async () => {
     const { url } = await startServer(echo, {}, (mcp) => {
       useRequest().setMaxInflated(1000)
