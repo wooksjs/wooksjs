@@ -160,7 +160,7 @@ const assets = app.get('/assets/:type/:type/:id', () => 'ok')
 assets.getPath({ type: ['js', 'lib'], id: '12' }) // '/assets/js/lib/12'
 ```
 
-It does not encode: pass `encodeURIComponent(value)` if a value can contain a slash, a space or `?`.
+It does not encode: pass `encodeURIComponent(value)` if a value can contain a slash, a space or `?`. An optional value that is missing ends the path: for `/reports/:year/:month?`, `getPath({ year: '2030' })` is `/reports/2030`.
 
 ## Next
 

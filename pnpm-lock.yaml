@@ -114,8 +114,8 @@ importers:
         specifier: ^0.4.4
         version: 0.4.4
       '@prostojs/router':
-        specifier: ^0.3.9
-        version: 0.3.9
+        specifier: ^0.3.10
+        version: 0.3.10
       minimist:
         specifier: ^1.2.8
         version: 1.2.8
@@ -151,8 +151,8 @@ importers:
         specifier: ^0.4.4
         version: 0.4.4
       '@prostojs/router':
-        specifier: ^0.3.9
-        version: 0.3.9
+        specifier: ^0.3.10
+        version: 0.3.10
     devDependencies:
       '@wooksjs/event-core':
         specifier: workspace:^
@@ -204,8 +204,8 @@ importers:
         specifier: ^0.4.4
         version: 0.4.4
       '@prostojs/router':
-        specifier: ^0.3.9
-        version: 0.3.9
+        specifier: ^0.3.10
+        version: 0.3.10
       '@prostojs/wf':
         specifier: ^0.3.7
         version: 0.3.7
@@ -235,8 +235,8 @@ importers:
         specifier: ^0.4.4
         version: 0.4.4
       '@prostojs/router':
-        specifier: ^0.3.9
-        version: 0.3.9
+        specifier: ^0.3.10
+        version: 0.3.10
       ws:
         specifier: ^8.23.0
         version: 8.23.1
@@ -302,8 +302,8 @@ importers:
         specifier: ^0.4.4
         version: 0.4.4
       '@prostojs/router':
-        specifier: ^0.3.9
-        version: 0.3.9
+        specifier: ^0.3.10
+        version: 0.3.10
       '@wooksjs/event-core':
         specifier: workspace:^
         version: link:../event-core
@@ -1170,8 +1170,8 @@ packages:
   '@prostojs/parser@0.6.0':
     resolution: {integrity: sha512-/sm+StB0O/HKNRWKGVQPtEy1bLIC8EgQekxMkK9lHPKmS7iQITfb/AqPTOSO70GNV5b1CNpiOJNZqc7pyGl6PA==}
 
-  '@prostojs/router@0.3.9':
-    resolution: {integrity: sha512-i9BjNBbnh5MWBhsgdyZXTu65PCYoNbPhH6dz0voEnv9CPjHeF/2SjsC3kgcVBrbmGAOGtUN/CUR+EzUBXW1cOQ==}
+  '@prostojs/router@0.3.10':
+    resolution: {integrity: sha512-hZ6tvEayl5X5mn/WzBX6oXkOeAvra8Feui4Sm8DDi80aFQFs+epwOYfJ2fhxqDDkyH0lG8IxKBsy4/aMxHvDMg==}
 
   '@prostojs/tree@0.3.0':
     resolution: {integrity: sha512-9Ki9sg7UJvAy3IRXZuTBoVaepiYD+Ok3ucozNiMVWyjKmXjkgmqYUZGzDYAjTygS0s6Ze19X9ECM/0uQVfvHsw==}
@@ -3762,7 +3762,7 @@ snapshots:
 
   '@prostojs/parser@0.6.0': {}
 
-  '@prostojs/router@0.3.9':
+  '@prostojs/router@0.3.10':
     dependencies:
       '@prostojs/cache': 0.1.10
       '@prostojs/parser': 0.6.0
