@@ -1,3 +1,15 @@
+## [0.8.30](https://github.com/wooksjs/wooksjs/compare/v0.8.29...v0.8.30) (2026-12-26)
+
+
+### Bug Fixes
+
+* **event-mcp:** one message per request, and only its checked call can run ([86c4740](https://github.com/wooksjs/wooksjs/commit/86c4740facb6c0a21ca9edd144cc680250c977e9))
+
+
+### Features
+
+* **event-mcp:** authorize refuses the HTTP request of a tool call ([f2c3acb](https://github.com/wooksjs/wooksjs/commit/f2c3acb31208663a5affba8a261423680ccfb59f))
+* **event-mcp:** offer functions of an app to AI assistants as MCP tools ([dc64080](https://github.com/wooksjs/wooksjs/commit/dc64080924329d7ebf7b0bfd37d4d55a0f8000bd))
 ## [0.8.29](https://github.com/wooksjs/wooksjs/compare/v0.8.28...v0.8.29) (2026-12-25)
 
 
