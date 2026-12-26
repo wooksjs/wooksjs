@@ -43,6 +43,17 @@ describe('HTTP', () => {
     expect(await statusFor('null')).toBe(403)
   })
 
+  it.each<[string, '*' | string[]]>([
+    ['*', '*'],
+    ['a list with *', ['*']],
+  ])('takes every Origin for %s', async (_what, allowedOrigins) => {
+    const { url } = await startServer(echo, { allowedOrigins })
+    for (const origin of ['https://chat.example.com', 'null']) {
+      const response = await post(url, callOf('echo'), { headers: { origin } })
+      expect(response.status).toBe(200)
+    }
+  })
+
   it('refuses every Origin without allowedOrigins', async () => {
     const { url } = await startServer(echo)
     const { origin } = new URL(url)

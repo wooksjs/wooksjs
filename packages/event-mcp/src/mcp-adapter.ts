@@ -51,7 +51,8 @@ export class WooksMcp extends WooksAdapterBase {
     super(wooks, opts.logger)
     this.logger = opts.logger || this.getLogger(`${__DYE_CYAN_BRIGHT__}[wooks-mcp]`)
     this.eventContextOptions = this.getEventContextOptions()
-    this.allowedOrigins = new Set(opts.allowedOrigins?.map((origin) => origin.toLowerCase()))
+    const origins = opts.allowedOrigins === '*' ? ['*'] : opts.allowedOrigins
+    this.allowedOrigins = new Set(origins?.map((origin) => origin.toLowerCase()))
   }
 
   /**
@@ -91,6 +92,14 @@ export class WooksMcp extends WooksAdapterBase {
     return tools.filter((_, i) => visible[i]).map((tool) => tool.description)
   }
 
+  private isAllowedOrigin(origin: string | undefined): boolean {
+    return (
+      origin === undefined ||
+      this.allowedOrigins.has('*') ||
+      this.allowedOrigins.has(origin.toLowerCase())
+    )
+  }
+
   /**
    * Answers the current HTTP request. Call it in a route for all methods, so that a client learns
    * that only POST is served: `http.all('/mcp', () => mcp.handle())`.
@@ -103,7 +112,7 @@ export class WooksMcp extends WooksAdapterBase {
       response.setHeader('allow', 'POST')
       throw new HttpError(405)
     }
-    if (headers.origin !== undefined && !this.allowedOrigins.has(headers.origin.toLowerCase())) {
+    if (!this.isAllowedOrigin(headers.origin)) {
       throw new HttpError(403, 'This Origin is not allowed')
     }
     const abort = new AbortController()

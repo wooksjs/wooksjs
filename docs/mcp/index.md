@@ -211,6 +211,8 @@ Assistants call from their servers and send no `Origin` header. A browser always
 createMcpApp({ name: 'Shop', allowedOrigins: ['https://chat.example.com'] }, http)
 ```
 
+`allowedOrigins: '*'` allows every page. Use it only when each call needs a token in the `Authorization` header, because the page of a stranger has no token. Never use it with a sign-in by cookie, or for an app without sign-in on your own computer or network: any page that you open could then call the tools.
+
 A page of another site also needs [CORS](/webapp/headers#cors). The browser asks before the call, on a route of its own, because `http.all('/mcp')` belongs to the tools:
 
 ```ts
@@ -280,7 +282,7 @@ If the tool reads the request, give a context of [`prepareTestHttpContext()`](/w
 | `name` | the name of the app, as the assistant sees it |
 | `version` | its version, `'1.0.0'` if you leave it out |
 | `instructions` | a text about the whole app. A function can depend on the user, and may be async |
-| `allowedOrigins` | web pages that may call the tools |
+| `allowedOrigins` | web pages that may call the tools, or `'*'` for [every page](#requests-from-web-pages) |
 | `errorText` | the text for an error of your own |
 | `logger` | a logger in place of that of the HTTP app |
 

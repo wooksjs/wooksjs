@@ -15,9 +15,13 @@ export interface TWooksMcpOptions {
   /**
    * The web pages that may call the tools, for example `['https://chat.example.com']`. A request
    * with any other `Origin` is refused with 403. Assistants call from their servers and send none.
+   *
+   * `'*'` allows every page. Only for a server where each call needs a token in the
+   * `Authorization` header: a page of a stranger has none. Not with cookies, and not for a server
+   * without sign-in on your own computer or network, which any page could then use.
    * @default []
    */
-  allowedOrigins?: string[]
+  allowedOrigins?: string[] | '*'
   /**
    * What the assistant reads about an error of a tool. Asked first for every error, in the context
    * of the call. For `undefined` the adapter decides: the message of an `McpToolError` or of an

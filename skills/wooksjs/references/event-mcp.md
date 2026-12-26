@@ -65,7 +65,7 @@ A failed tool is a normal answer with `isError: true` and HTTP status 200. To re
 | 4 | `visible: () => boolean` runs in the request's context, for the list and before each call. Hidden (or throwing) = the call is answered like an unknown tool. |
 | 5 | `authorize: () => void` runs in the request's context before a call of a visible tool. What it throws answers the HTTP request; the tool stays in the list. |
 | 6 | `annotations` are hints for the assistant, no protection. Check rights in `visible`, `authorize` or the handler. |
-| 7 | A request with an `Origin` header is refused (403) unless listed in `allowedOrigins`. Assistants send none, browsers do; browsers also need CORS on the route. |
+| 7 | A request with an `Origin` header is refused (403) unless listed in `allowedOrigins`. `'*'` allows every page: only when each call needs an `Authorization` token, never with cookies or for a local app without sign-in. Assistants send none, browsers do; browsers also need CORS on the route. |
 | 8 | `signal` is aborted only when the connection closes. The cancel message of clients before protocol 2026-07-28 has no effect. |
 | 9 | `clientInfo` is undefined for clients before protocol 2026-07-28 (they work back to 2024-10-07). |
 | 10 | Body limits are those of the HTTP request (`requestLimits`, `useRequest().setMaxInflated()` before `mcp.handle()`). |
