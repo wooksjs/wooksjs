@@ -1,3 +1,9 @@
+## [0.8.32](https://github.com/wooksjs/wooksjs/compare/v0.8.31...v0.8.32) (2026-12-26)
+
+
+### Bug Fixes
+
+* @prostojs/router 0.3.10: a wildcard matches an encoded line break ([04f395c](https://github.com/wooksjs/wooksjs/commit/04f395c716f67ff70f4be57790d2cfa6d2e453f9))
 ## [0.8.31](https://github.com/wooksjs/wooksjs/compare/v0.8.30...v0.8.31) (2026-12-26)
 
 
