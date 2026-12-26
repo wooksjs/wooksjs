@@ -1,0 +1,305 @@
+import { request as httpRequest } from 'http'
+
+import { HttpError, useRequest, useResponse, useRouteParams } from '@wooksjs/event-http'
+import { replaceContextInjector, resetContextInjector, ContextInjector } from '@wooksjs/event-core'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { useMcpCall } from '..'
+import type { WooksMcp } from '..'
+import { callOf, connectModern, NO_INPUT, post, startServer } from './server'
+
+const echo = (mcp: WooksMcp) =>
+  mcp.tool('echo', { inputSchema: NO_INPUT }, () => useMcpCall().input)
+
+/** The messages of an answer, whether it is JSON or an event stream. */
+async function messagesOf(response: Response): Promise<any[]> {
+  const body = await response.text()
+  if (response.headers.get('content-type')?.includes('text/event-stream')) {
+    return body
+      .split('\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice(6)))
+  }
+  return [JSON.parse(body)]
+}
+
+describe('HTTP', () => {
+  it.each(['GET', 'DELETE', 'PUT', 'OPTIONS'])('refuses %s', async (method) => {
+    const { url } = await startServer(echo)
+    const response = await fetch(url, { method, headers: { accept: 'text/event-stream' } })
+    expect(response.status).toBe(405)
+    expect(response.headers.get('allow')).toBe('POST')
+  })
+
+  it('refuses the Origin of a page that is not allowed', async () => {
+    const { url } = await startServer(echo, { allowedOrigins: ['https://Chat.example.com'] })
+    const statusFor = async (origin?: string) =>
+      (await post(url, callOf('echo'), { headers: origin ? { origin } : {} })).status
+
+    expect(await statusFor()).toBe(200)
+    expect(await statusFor('https://chat.example.com')).toBe(200)
+    expect(await statusFor('http://chat.example.com')).toBe(403)
+    expect(await statusFor('https://chat.example.com.evil.com')).toBe(403)
+    expect(await statusFor('null')).toBe(403)
+  })
+
+  it('refuses every Origin without allowedOrigins', async () => {
+    const { url } = await startServer(echo)
+    const { origin } = new URL(url)
+    const response = await post(url, callOf('echo'), { headers: { origin } })
+    expect(response.status).toBe(403)
+  })
+
+  it('applies the body limits of the request', async () => {
+    const { url } = await startServer(echo, {}, (mcp) => {
+      useRequest().setMaxInflated(1000)
+      return mcp.handle()
+    })
+    expect((await post(url, callOf('echo', { a: 'x'.repeat(100) }))).status).toBe(200)
+    expect((await post(url, callOf('echo', { a: 'x'.repeat(2000) }))).status).toBe(413)
+  })
+
+  it('has no smaller limit of its own', async () => {
+    const { url } = await startServer(
+      (mcp) =>
+        mcp.tool('size', { inputSchema: NO_INPUT }, () =>
+          String(useMcpCall<{ a: string }>().input.a.length),
+        ),
+      {},
+    )
+    const response = await post(url, callOf('size', { a: 'x'.repeat(5_000_000) }))
+    const [message] = await messagesOf(response)
+    expect(message.result.content[0].text).toBe('5000000')
+  })
+
+  it('leaves malformed requests to the protocol', async () => {
+    const { url, log } = await startServer(echo)
+    expect((await post(url, '{"jsonrpc":')).status).toBe(400)
+    expect((await post(url, '')).status).toBe(400)
+    const xml = { headers: { 'content-type': 'text/xml' } }
+    expect((await post(url, '<a/>', xml)).status).toBe(415)
+    const [noObject] = await messagesOf(await post(url, callOf('echo', [1])))
+    expect(noObject.error.code).toBe(-32602)
+    expect(log.error).not.toHaveBeenCalled()
+    expect(log.warn).not.toHaveBeenCalled()
+  })
+
+  it('refuses a subscription at once: the list of tools does not change', async () => {
+    const { url } = await startServer(echo)
+    const response = await post(
+      url,
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'subscriptions/listen',
+        params: {
+          notifications: { toolsListChanged: true },
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientInfo': { name: 'c', version: '1' },
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      },
+      {
+        headers: {
+          'mcp-protocol-version': '2026-07-28',
+          'mcp-method': 'subscriptions/listen',
+        },
+      },
+    )
+    const [message] = await messagesOf(response)
+    expect(message.error.message).toMatch(/limit/i)
+  })
+
+  it('lets the route refuse the request, and its headers stay', async () => {
+    const { url } = await startServer(echo, {}, (mcp) => {
+      if (!useRequest().headers.authorization) {
+        useResponse().setHeader('www-authenticate', 'Bearer')
+        throw new HttpError(401)
+      }
+      useResponse().setHeader('x-app', 'yes')
+      return mcp.handle()
+    })
+    const refused = await post(url, callOf('echo'))
+    expect(refused.status).toBe(401)
+    expect(refused.headers.get('www-authenticate')).toBe('Bearer')
+    const accepted = await post(url, callOf('echo'), { headers: { authorization: 'Bearer a' } })
+    expect(accepted.status).toBe(200)
+    expect(accepted.headers.get('x-app')).toBe('yes')
+  })
+
+  it('answers with JSON, or with a stream as soon as there is progress', async () => {
+    const { url } = await startServer((mcp) => {
+      echo(mcp)
+      mcp.tool('long', { inputSchema: NO_INPUT }, () => {
+        useMcpCall().progress(1)
+        return 'done'
+      })
+    })
+    const types: Array<string | null> = []
+    const client = await connectModern(url, {})
+    const transport = (client as any).transport
+    const original = transport._fetch ?? fetch
+    transport._fetch = async (...args: Parameters<typeof fetch>) => {
+      const response = await original(...args)
+      types.push(response.headers.get('content-type'))
+      return response
+    }
+    await client.callTool({ name: 'echo' })
+    await client.callTool({ name: 'long' }, { onprogress: () => undefined } as any)
+    expect(types[0]).toContain('application/json')
+    expect(types[1]).toContain('text/event-stream')
+  })
+
+  it('sends progress while the tool still runs', async () => {
+    let finish!: () => void
+    const { url } = await startServer((mcp) =>
+      mcp.tool('long', { inputSchema: NO_INPUT }, async () => {
+        useMcpCall().progress(1, 2)
+        await new Promise<void>((resolve) => {
+          finish = resolve
+        })
+        return 'done'
+      }),
+    )
+    const response = await post(url, callOf('long', {}, { progressToken: 'p' }))
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let received = ''
+    while (!received.includes('notifications/progress')) {
+      received += decoder.decode((await reader.read()).value)
+    }
+    expect(received).not.toContain('done')
+    finish()
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      received += decoder.decode(part.value)
+    }
+    expect(received).toContain('done')
+  })
+
+  it('aborts the signal when the connection ends', async () => {
+    const reasons: unknown[] = []
+    const started = vi.fn()
+    const { url, log } = await startServer((mcp) =>
+      mcp.tool('forever', { inputSchema: NO_INPUT }, () => {
+        const { signal } = useMcpCall()
+        started()
+        return new Promise((_, reject) => {
+          signal.addEventListener('abort', () => {
+            reasons.push(signal.reason.name)
+            reject(signal.reason)
+          })
+        })
+      }),
+    )
+    const req = httpRequest(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+    })
+    req.on('error', () => undefined)
+    req.end(JSON.stringify(callOf('forever')))
+    await vi.waitFor(() => expect(started).toHaveBeenCalled())
+    req.destroy()
+    await vi.waitFor(() => expect(reasons).toEqual(['AbortError']))
+    expect(log.error).not.toHaveBeenCalled()
+  })
+
+  it('does not abort the signal of a call that finished', async () => {
+    let signal!: AbortSignal
+    const { url } = await startServer((mcp) =>
+      mcp.tool('quick', { inputSchema: NO_INPUT }, () => {
+        signal = useMcpCall().signal
+        return 'ok'
+      }),
+    )
+    await (await post(url, callOf('quick'))).text()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(signal.aborted).toBe(false)
+  })
+
+  it('works through an in-process fetch', async () => {
+    const { http } = await startServer(echo)
+    const response = await http.fetch(
+      new Request('http://localhost/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify(callOf('echo', { a: 1 })),
+      }),
+    )
+    const [message] = await messagesOf(response!)
+    expect(message.result.structuredContent).toEqual({ a: 1 })
+  })
+
+  it('keeps the calls of one batch apart', async () => {
+    const { url } = await startServer(echo)
+    const batch = [callOf('echo', { n: 1 }), { ...callOf('echo', { n: 2 }), id: 2 }]
+    const messages = await messagesOf(await post(url, batch))
+    expect(messages.map(({ id, result }) => [id, result.structuredContent])).toEqual([
+      [1, { n: 1 }],
+      [2, { n: 2 }],
+    ])
+  })
+
+  it('reads the params of the route in a tool', async () => {
+    const { url } = await startServer((mcp, http) => {
+      mcp.tool('tenant', { inputSchema: NO_INPUT }, () => useRouteParams().params)
+      http.post('/mcp/:tenant', () => mcp.handle())
+    })
+    const [message] = await messagesOf(await post(`${url}/acme`, callOf('tenant')))
+    expect(message.result.structuredContent).toEqual({ tenant: 'acme' })
+  })
+})
+
+describe('registration', () => {
+  it('refuses what an assistant could not use', async () => {
+    const { mcp } = await startServer(echo)
+    const add = (name: string, inputSchema: any, more?: object) => () =>
+      mcp.tool(name, { inputSchema, ...more }, () => '')
+    expect(add('echo', NO_INPUT)).toThrow(/"echo" is already registered/)
+    expect(add('a', { type: 'array' })).toThrow(/"a".*inputSchema.*object/)
+    expect(add('a', undefined)).toThrow(/inputSchema/)
+    expect(add('a', NO_INPUT, { outputSchema: { type: 'string' } })).toThrow(/outputSchema/)
+    expect(add('two words', NO_INPUT)).toThrow(/name/)
+    expect(add('', NO_INPUT)).toThrow(/name/)
+    expect(add('a', NO_INPUT)).not.toThrow()
+  })
+
+  it('refuses to handle anything but an HTTP request', async () => {
+    const { mcp } = await startServer(echo)
+    await expect(mcp.handle()).rejects.toThrow('No active event context')
+  })
+})
+
+describe('observability', () => {
+  afterEach(() => resetContextInjector())
+
+  it('starts an event of the kind "mcp" and names the tool', async () => {
+    const seen: unknown[] = []
+    class Spy extends ContextInjector<string> {
+      override with(name: string, attributes: any, cb?: any) {
+        seen.push([name, attributes])
+        return (cb ?? attributes)()
+      }
+
+      override hook(...args: unknown[]) {
+        seen.push(args)
+      }
+    }
+    const { url } = await startServer(echo)
+    replaceContextInjector(new Spy())
+    await (await post(url, callOf('echo'))).text()
+    expect(seen).toEqual([
+      ['Event:start', { eventType: 'http' }],
+      ['POST', 'Handler:routed', '/mcp'],
+      ['Event:start', { eventType: 'mcp' }],
+      ['MCP', 'Handler:routed', 'echo'],
+    ])
+  })
+})

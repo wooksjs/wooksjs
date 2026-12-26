@@ -4,6 +4,7 @@
       "@wooksjs/event-core": ["./packages/event-core/src"],
       "@wooksjs/event-http": ["./packages/event-http/src"],
       "@wooksjs/event-cli": ["./packages/event-cli/src"],
+      "@wooksjs/event-mcp": ["./packages/event-mcp/src"],
       "@wooksjs/event-wf": ["./packages/event-wf/src"],
       "@wooksjs/event-ws": ["./packages/event-ws/src"],
       "@wooksjs/http-body": ["./packages/http-body/src"],

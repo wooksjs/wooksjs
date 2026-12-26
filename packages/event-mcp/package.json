@@ -1,0 +1,61 @@
+{
+  "name": "@wooksjs/event-mcp",
+  "version": "0.8.29",
+  "description": "MCP adapter for Wooks: offers functions of an app to AI assistants as tools",
+  "keywords": [
+    "ai",
+    "api",
+    "composables",
+    "framework",
+    "mcp",
+    "model-context-protocol",
+    "prostojs",
+    "tools",
+    "wooks"
+  ],
+  "homepage": "https://github.com/wooksjs/wooksjs/tree/main/packages/event-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/wooksjs/wooksjs/issues"
+  },
+  "license": "MIT",
+  "author": "Artem Maltsev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wooksjs/wooksjs.git",
+    "directory": "packages/event-mcp"
+  },
+  "files": [
+    "dist"
+  ],
+  "main": "dist/index.cjs",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.cjs",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "scripts": {
+    "build": "rolldown -c ../../rolldown.config.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@wooksjs/event-core": "workspace:^",
+    "@wooksjs/event-http": "workspace:^",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wooks": "workspace:^"
+  },
+  "peerDependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@prostojs/logger": "^0.4.4",
+    "@wooksjs/event-core": "workspace:^",
+    "@wooksjs/event-http": "workspace:^",
+    "wooks": "workspace:^"
+  }
+}
