@@ -5,16 +5,17 @@ description: >-
   @wooksjs/event-core (EventContext, key/cached, defineWook,
   defineEventKind, useRouteParams, useLogger, useLocale),
   @wooksjs/event-http (createHttpApp, useRequest, useHeaders, trustProxy,
-  getIp, useCookies, useUrlParams, useAuthorization, useAccept(Language),
+  useCookies, useAuthorization, useAccept(Language),
   useResponse, onClose, HttpError code/params, transformErrorBody, ETag/304,
-  maxAge units, compression, prepareTestHttpContext, app.fetch, SSR,
+  compression, prepareTestHttpContext, app.fetch, SSR,
   withHttpContext), @wooksjs/http-body (useBody, seedBody),
   @wooksjs/http-static (serveFile), @wooksjs/http-proxy (useProxy),
-  @wooksjs/event-cli (createCliApp, useCliOptions, useAutoHelp),
+  @wooksjs/event-cli (createCliApp, useCliOptions),
   @wooksjs/event-ws (WooksWs, onMessage, useWsConnection, useWsRooms,
   WsError), @wooksjs/event-wf (createWfApp, useWfState, pause/resume,
   StepRetriableError, attachCleanup,
   outlets, swapStrategy, WF_ error codes, mintWfToken),
+  @wooksjs/event-mcp (createMcpApp, useMcpCall, MCP tools),
   @wooksjs/ws-client (createWsClient, RPC), "A second copy of
   @wooksjs/event-core" / "Incompatible versions" warnings. Not for moostjs
   or generic Node servers.
@@ -22,7 +23,7 @@ description: >-
 
 # wooksjs
 
-Typed composable framework for Node.js. Every piece of request/event data is accessed through composable functions — no `req`/`res` parameters, no middleware chains. Adapters: HTTP, CLI, WebSocket, Workflows. Plus a standalone WebSocket client.
+Typed composable framework for Node.js. Every piece of request/event data is accessed through composable functions — no `req`/`res` parameters, no middleware chains. Adapters: HTTP, CLI, WebSocket, Workflows, MCP (tools for AI assistants). Plus a standalone WebSocket client.
 
 ## Install
 
@@ -32,6 +33,7 @@ Typed composable framework for Node.js. Every piece of request/event data is acc
 | `@wooksjs/event-cli`   | `npm i @wooksjs/event-cli`                             | —                                                                            |
 | `@wooksjs/event-ws`    | `npm i @wooksjs/event-ws @wooksjs/event-http ws`       | `ws` is a peer                                                               |
 | `@wooksjs/event-wf`    | `npm i @wooksjs/event-wf @wooksjs/event-http @wooksjs/http-body` | both are required peers                                            |
+| `@wooksjs/event-mcp`   | `npm i @wooksjs/event-mcp @wooksjs/event-http @modelcontextprotocol/server` | both are required peers, `@modelcontextprotocol/server` >= 2.6 |
 | `@wooksjs/http-body`   | `npm i @wooksjs/http-body`                             | peers `@wooksjs/event-core`, `@wooksjs/event-http`                           |
 | `@wooksjs/http-static` | `npm i @wooksjs/http-static`                           | peer `@wooksjs/event-http`                                                   |
 | `@wooksjs/http-proxy`  | `npm i @wooksjs/http-proxy`                            | peer `@wooksjs/event-http`                                                   |
@@ -45,7 +47,7 @@ Typed composable framework for Node.js. Every piece of request/event data is acc
 
 ```
 event-core  <-  wooks  <-  adapters: event-http, event-cli, event-ws, event-wf
-                           event-http  <-  utilities: http-body, http-static, http-proxy
+                           event-http  <-  event-mcp; utilities: http-body, http-static, http-proxy
 
 ws-client: standalone (no event-core dependency)
 ```
@@ -103,6 +105,9 @@ import { createWfApp, useWfState, StepRetriableError,
   createOutletHandler, createHttpOutlet, createEmailOutlet, HandleStateStrategy,
   outletHttp, outletEmail, useWfFinished, mintWfToken, WF_TRIGGER_ERRORS } from '@wooksjs/event-wf'
 
+// event-mcp — tools for AI assistants (MCP)
+import { createMcpApp, useMcpCall, McpToolError, mcpResult, prepareTestMcpContext } from '@wooksjs/event-mcp'
+
 // ws-client — standalone WS client (browser + Node)
 import { createWsClient } from '@wooksjs/ws-client'
 ```
@@ -126,6 +131,7 @@ Read the reference file that matches the task. Do not load all files — only wh
 | Workflow core     | [event-wf.md](references/event-wf.md)             | Steps, flows, schema syntax, pause/resume, useWfState                |
 | Workflow outlets  | [wf-outlets.md](references/wf-outlets.md)         | Forms and email links, state stores + `hashHandles`, tokens (swapStrategy, renewStateToken), trigger handler, WF_ refusal codes, access lists (allow/resumeOnly/startOnly/block), around/beforeResume/beforePersist/renderEnvelope, mintWfToken |
 | Workflow advanced | [wf-advanced.md](references/wf-advanced.md)       | Parent context, spies, error handling, testing                       |
+| MCP tools         | [event-mcp.md](references/event-mcp.md)           | Offering functions to AI assistants: tools, input/result, errors for the model, visibility per user, progress, `Origin` |
 | WS client         | [ws-client.md](references/ws-client.md)           | Browser/Node WS client, RPC, subscriptions, reconnection             |
 
 ## Cross-cutting pointers

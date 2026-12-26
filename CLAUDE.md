@@ -30,20 +30,21 @@ pnpm format:check  # oxfmt (check only)
 
 pnpm workspaces. All packages live in `packages/`:
 
-| Package       | Role                                                                                |
-| ------------- | ----------------------------------------------------------------------------------- |
-| `event-core`  | Foundation — EventContext, AsyncLocalStorage, `defineWook`, `cached`, `slot`, `key` |
-| `wooks`       | Router integration — re-exports core + `@prostojs/router`                           |
-| `event-http`  | HTTP adapter — composables for request/response/cookies/auth/accept                 |
-| `event-cli`   | CLI adapter                                                                         |
-| `event-ws`    | WebSocket adapter — path-based routing, rooms, broadcasting                         |
-| `event-wf`    | Workflow adapter (via `@prostojs/wf`)                                               |
-| `http-body`   | Body parsing (JSON, form-data, urlencoded) — separate from event-http               |
-| `http-static` | Static file serving                                                                 |
-| `http-proxy`  | Reverse proxy                                                                       |
-| `ws-client`   | WebSocket client (browser + Node)                                                   |
+| Package       | Role                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------ |
+| `event-core`  | Foundation — EventContext, AsyncLocalStorage, `defineWook`, `cached`, `slot`, `key`  |
+| `wooks`       | Router integration — re-exports core + `@prostojs/router`                            |
+| `event-http`  | HTTP adapter — composables for request/response/cookies/auth/accept                  |
+| `event-cli`   | CLI adapter                                                                          |
+| `event-ws`    | WebSocket adapter — path-based routing, rooms, broadcasting                          |
+| `event-wf`    | Workflow adapter (via `@prostojs/wf`)                                                |
+| `event-mcp`   | MCP adapter — tools for AI assistants (protocol from `@modelcontextprotocol/server`) |
+| `http-body`   | Body parsing (JSON, form-data, urlencoded) — separate from event-http                |
+| `http-static` | Static file serving                                                                  |
+| `http-proxy`  | Reverse proxy                                                                        |
+| `ws-client`   | WebSocket client (browser + Node)                                                    |
 
-**Dependency chain:** `event-core` ← `wooks` ← adapters (`event-http`, `event-cli`, `event-ws`, `event-wf`) ← utilities (`http-body`, `http-static`, `http-proxy`).
+**Dependency chain:** `event-core` ← `wooks` ← adapters (`event-http`, `event-cli`, `event-ws`, `event-wf`, `event-mcp` on top of `event-http`) ← utilities (`http-body`, `http-static`, `http-proxy`).
 
 ## Architecture
 

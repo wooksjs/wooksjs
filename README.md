@@ -18,6 +18,8 @@ Supported events:
 
 ✅ CLI (command line interface) [@wooksjs/event-cli](https://github.com/wooksjs/wooksjs/tree/main/packages/event-cli)
 
+✅ MCP (tools for AI assistants) [@wooksjs/event-mcp](https://github.com/wooksjs/wooksjs/tree/main/packages/event-mcp)
+
 ⚒️ WebSockets (planned 2023)
 
 ⚒️ AWS Lambda (planned 2023)

@@ -11,6 +11,7 @@ const http = at('/webapp/')
 const wf = at('/wf/')
 const ws = at('/wsapp/')
 const cli = at('/cliapp/')
+const mcp = at('/mcp/')
 const bench = at('/benchmarks/')
 
 export const sidebar: DefaultTheme.SidebarMulti = {
@@ -144,6 +145,7 @@ export const sidebar: DefaultTheme.SidebarMulti = {
             wf('Token Rules', 'tokens'),
         ),
     ],
+    '/mcp/': [mcp('Tools for AI Assistants')],
     '/benchmarks/': [
         group('Benchmarks',
             bench('Router', 'router'),

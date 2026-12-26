@@ -1,6 +1,6 @@
 # AI Skill
 
-A skill is a short reference that a coding agent, such as Claude Code, Cursor or Codex, loads when it needs it. The skill for Wooks covers all packages of this site: HTTP, WebSocket, command line, workflows, and composables of your own.
+A skill is a short reference that a coding agent, such as Claude Code, Cursor or Codex, loads when it needs it. The skill for Wooks covers all packages of this site: HTTP, WebSocket, command line, workflows, tools for AI assistants, and composables of your own.
 
 Run this in the folder of your project:
 

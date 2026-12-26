@@ -61,6 +61,7 @@ To build an app step by step, follow the [Quick Start](/wooks/quick-start).
 | [`@wooksjs/ws-client`](/wsapp/client) | WebSocket client for the browser and Node.js |
 | [`@wooksjs/event-cli`](/cliapp/) | command-line apps |
 | [`@wooksjs/event-wf`](/wf/) | workflows that can pause and continue later |
+| [`@wooksjs/event-mcp`](/mcp/) | tools for AI assistants |
 | [`@wooksjs/event-core`](/wooks/custom-composables) | composables and [event kinds](/wooks/advanced/wooks-adapter) of your own |
 | `wooks` | the [router](/wooks/shared-router) that several apps can share |
 
