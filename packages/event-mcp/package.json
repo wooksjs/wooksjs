@@ -1,6 +1,6 @@
 {
   "name": "@wooksjs/event-mcp",
-  "version": "0.8.30",
+  "version": "0.8.31",
   "description": "MCP adapter for Wooks: offers functions of an app to AI assistants as tools",
   "keywords": [
     "ai",
