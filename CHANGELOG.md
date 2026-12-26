@@ -1,3 +1,9 @@
+## [0.8.31](https://github.com/wooksjs/wooksjs/compare/v0.8.30...v0.8.31) (2026-12-26)
+
+
+### Features
+
+* **event-mcp:** allowedOrigins '*' for servers where each call needs a token ([92724d8](https://github.com/wooksjs/wooksjs/commit/92724d8fe04a4cb6b580a63153252f23e388bacf))
 ## [0.8.30](https://github.com/wooksjs/wooksjs/compare/v0.8.29...v0.8.30) (2026-12-26)
 
 
