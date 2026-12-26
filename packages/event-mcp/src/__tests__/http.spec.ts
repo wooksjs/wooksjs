@@ -2,7 +2,7 @@ import { request as httpRequest } from 'http'
 
 import { HttpError, useRequest, useResponse, useRouteParams } from '@wooksjs/event-http'
 import { replaceContextInjector, resetContextInjector, ContextInjector } from '@wooksjs/event-core'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useMcpCall } from '..'
 import type { WooksMcp } from '..'
@@ -127,6 +127,69 @@ describe('HTTP', () => {
     const accepted = await post(url, callOf('echo'), { headers: { authorization: 'Bearer a' } })
     expect(accepted.status).toBe(200)
     expect(accepted.headers.get('x-app')).toBe('yes')
+  })
+
+  describe('authorize', () => {
+    const challenge = 'Bearer error="insufficient_scope", scope="write"'
+    const refuse = vi.fn(async () => {
+      useResponse().setHeader('www-authenticate', challenge)
+      throw new HttpError(403, 'More rights needed')
+    })
+    const handler = vi.fn(() => 'saved')
+    const setup = (mcp: WooksMcp) => {
+      echo(mcp)
+      mcp.tool('save', { inputSchema: NO_INPUT, authorize: refuse }, handler)
+      mcp.tool(
+        'hidden',
+        { inputSchema: NO_INPUT, visible: () => false, authorize: refuse },
+        handler,
+      )
+      mcp.tool(
+        'broken',
+        {
+          inputSchema: NO_INPUT,
+          authorize: () => {
+            throw new Error('hunter2')
+          },
+        },
+        handler,
+      )
+    }
+
+    beforeEach(() => vi.clearAllMocks())
+
+    it('answers the request with its error', async () => {
+      const { url } = await startServer(setup)
+      const response = await post(url, callOf('save'))
+      expect(response.status).toBe(403)
+      expect(response.headers.get('www-authenticate')).toBe(challenge)
+      expect(await response.json()).toMatchObject({ message: 'More rights needed' })
+      expect(handler).not.toHaveBeenCalled()
+    })
+
+    it('counts for every call of a batch', async () => {
+      const { url } = await startServer(setup)
+      expect((await post(url, [callOf('echo'), { ...callOf('save'), id: 2 }])).status).toBe(403)
+      expect(handler).not.toHaveBeenCalled()
+    })
+
+    it('is asked only for a call of a tool that the user can see', async () => {
+      const { url } = await startServer(setup)
+      const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+      for (const message of [list, callOf('hidden'), callOf('missing'), callOf('echo')]) {
+        expect((await post(url, message)).status).toBe(200)
+      }
+      expect(refuse).not.toHaveBeenCalled()
+    })
+
+    it('hides an unexpected error', async () => {
+      const { url, log } = await startServer(setup)
+      const response = await post(url, callOf('broken'))
+      expect(response.status).toBe(500)
+      expect(await response.text()).not.toContain('hunter2')
+      expect(log.error).toHaveBeenCalled()
+      expect(handler).not.toHaveBeenCalled()
+    })
   })
 
   it('answers with JSON, or with a stream as soon as there is progress', async () => {

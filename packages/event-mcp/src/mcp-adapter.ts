@@ -4,7 +4,12 @@ import {
   ProtocolErrorCode,
   Server,
 } from '@modelcontextprotocol/server'
-import type { CallToolResult, ServerContext, Tool } from '@modelcontextprotocol/server'
+import type {
+  CallToolRequest,
+  CallToolResult,
+  ServerContext,
+  Tool,
+} from '@modelcontextprotocol/server'
 import type { TConsoleBase } from '@prostojs/logger'
 import { current, getContextInjector, run } from '@wooksjs/event-core'
 import type { EventContext, EventContextOptions } from '@wooksjs/event-core'
@@ -27,6 +32,7 @@ const UNEXPECTED = 'Internal error'
 interface TRegisteredTool {
   description: Tool
   visible: TMcpToolOptions['visible']
+  authorize: TMcpToolOptions['authorize']
   handler: TWooksHandler
 }
 
@@ -56,7 +62,7 @@ export class WooksMcp extends WooksAdapterBase {
     options: TMcpToolOptions,
     handler: TWooksHandler<ResType>,
   ): void {
-    const { visible, ...description } = options
+    const { visible, authorize, ...description } = options
     if (!TOOL_NAME.test(name)) {
       throw new Error(
         `[event-mcp] "${name}" is not a name for a tool: use 1 to 128 of A-Z a-z 0-9 _ - .`,
@@ -69,7 +75,12 @@ export class WooksMcp extends WooksAdapterBase {
     if (description.outputSchema) {
       assertObjectSchema(name, 'outputSchema', description.outputSchema)
     }
-    this.tools.set(name, { description: { name, ...description } as Tool, visible, handler })
+    this.tools.set(name, {
+      description: { name, ...description } as Tool,
+      visible,
+      authorize,
+      handler,
+    })
   }
 
   /** The tools that the current HTTP request can see, in the order they were registered. */
@@ -103,6 +114,7 @@ export class WooksMcp extends WooksAdapterBase {
 
     const body = (await rawBody()).toString()
     const parsedBody = parseJson(body)
+    await this.authorize(parsedBody)
     const server = this.createServer(ctx, abort.signal, await this.getInstructions(parsedBody))
     let failure: Error | undefined
     const answer = await createMcpHandler(() => server, {
@@ -128,6 +140,18 @@ export class WooksMcp extends WooksAdapterBase {
     // the status belongs to the protocol: a tool may have run code that sets one
     response.setStatus(answer.status)
     return answer
+  }
+
+  /** Before the protocol answers, so that an error can still decide the status of the response. */
+  private async authorize(parsedBody: unknown): Promise<void> {
+    // clients of older protocols may send several messages at once
+    for (const message of [parsedBody].flat() as Array<Partial<CallToolRequest> | null>) {
+      const tool =
+        message?.method === 'tools/call' ? this.tools.get(message.params?.name ?? '') : undefined
+      if (tool?.authorize && (await this.isVisible(tool))) {
+        await tool.authorize()
+      }
+    }
   }
 
   /** Only the message that opens a connection carries them, so only it asks for them. */

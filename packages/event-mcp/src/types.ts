@@ -47,6 +47,13 @@ export interface TMcpToolOptions {
    * request. A tool whose check throws is hidden.
    */
   visible?: () => boolean | Promise<boolean>
+  /**
+   * Whether the user of this request may call the tool now. Runs in the context of the HTTP
+   * request, before the call of a tool that the user can see. An error that it throws answers the
+   * request itself: so an `HttpError` 401 or 403 with a `WWW-Authenticate` header asks the user for
+   * a login or for one more right, which the result of a tool cannot do.
+   */
+  authorize?: () => void | Promise<void>
 }
 
 /** The current call of a tool, see {@link useMcpCall}. */

@@ -179,6 +179,30 @@ For Bob the tool is not in the list, and a call is answered as if there were no 
 
 `annotations` are only hints: an assistant may ask its user before it calls a tool with `destructiveHint`. They protect nothing.
 
+### Ask for one more right
+
+An assistant that signs in with OAuth has a token with certain rights, its scopes. When a tool needs another one, answer the HTTP request itself with 403 and the name of the scope. The assistant then asks its user for it and tries again. The result of a tool cannot do this, so there is `authorize`:
+
+```ts
+mcp.tool(
+  'save_animal',
+  {
+    inputSchema: { type: 'object' },
+    authorize: () => {
+      if (useUser().scopes.includes('animals:write')) return
+      useResponse().setHeader(
+        'www-authenticate',
+        'Bearer error="insufficient_scope", scope="animals:write"',
+      )
+      throw new HttpError(403)
+    },
+  },
+  () => 'Saved',
+)
+```
+
+Here `useUser()` also gives the scopes of the token. `authorize` runs before a call of a tool that the user can see, in the context of the HTTP request. An error that it throws is the answer to the request, as in any route. The tool stays in the list.
+
 ### Requests from web pages
 
 Assistants call from their servers and send no `Origin` header. A browser always sends it, and `mcp.handle()` answers such a request with 403. This protects an app on `localhost` from web pages. List the pages that may call the tools:
@@ -251,6 +275,7 @@ If the tool reads the request, give a context of [`prepareTestHttpContext()`](/w
 | `outputSchema` | JSON Schema of the result. Its root must be an object |
 | `annotations` | hints: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` |
 | `visible` | whether the user of this request has the tool |
+| `authorize` | throws an `HttpError` to refuse the request before a call, for example with 403 |
 | `_meta` | data for the program of the assistant |
 
 `useMcpCall<T>()` returns `{ tool, input, clientInfo, signal, progress }`. `clientInfo` is the name and version of the assistant's program. Clients of the protocol version 2025-11-25 do not send it with a call.

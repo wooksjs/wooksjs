@@ -31,7 +31,7 @@ http.all('/mcp', () => mcp.handle())
 | Symbol | Use |
 |---|---|
 | `createMcpApp({ name, version?, instructions?, allowedOrigins?, errorText?, logger? }, http?)` | `instructions`: text or (async) function in the request's context, called only when a client connects |
-| `mcp.tool(name, { title?, description?, inputSchema, outputSchema?, annotations?, _meta?, visible? }, handler)` | throws for a duplicate name, a name outside `A-Z a-z 0-9 _ - .` (max 128) and a schema whose root is not `type: 'object'` |
+| `mcp.tool(name, { title?, description?, inputSchema, outputSchema?, annotations?, _meta?, visible?, authorize? }, handler)` | throws for a duplicate name, a name outside `A-Z a-z 0-9 _ - .` (max 128) and a schema whose root is not `type: 'object'` |
 | `mcp.handle()` | inside an HTTP handler; return its result |
 | `mcp.listTools()` | the tools the current request can see |
 | `useMcpCall<T>()` | `{ tool, input, clientInfo?, signal, progress(done, total?, message?) }` |
@@ -53,7 +53,7 @@ Object → `structuredContent` plus the same JSON as text. String → text. Arra
 | `HttpError` below 500 | code and message | no |
 | anything else, also `HttpError` >= 500 | `Internal error` | error |
 
-A failed tool is a normal answer with `isError: true` and HTTP status 200. To refuse the whole request (no login), throw `HttpError(401)` in the route before `mcp.handle()`.
+A failed tool is a normal answer with `isError: true` and HTTP status 200. To refuse the whole request (no login), throw `HttpError(401)` in the route before `mcp.handle()`. To refuse one tool with an HTTP status (a missing OAuth scope: 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="x"`), set the header and throw in the tool's `authorize`.
 
 ## Rules & Gotchas
 
@@ -63,13 +63,14 @@ A failed tool is a normal answer with `isError: true` and HTTP status 200. To re
 | 2 | Route with `http.all()`, not `http.post()`: other methods must get 405, not 404. |
 | 3 | A call is a child event of the HTTP request: `useAuthorization()`, `useCookies()`, `useRouteParams()` and own composables read the request. `useBody()` / `rawBody()` give the protocol message, not the input: use `useMcpCall().input`. |
 | 4 | `visible: () => boolean` runs in the request's context, for the list and before each call. Hidden (or throwing) = the call is answered like an unknown tool. |
-| 5 | `annotations` are hints for the assistant, no protection. Check rights in `visible` or in the handler. |
-| 6 | A request with an `Origin` header is refused (403) unless listed in `allowedOrigins`. Assistants send none, browsers do; browsers also need CORS on the route. |
-| 7 | `signal` is aborted only when the connection closes. The cancel message of protocol 2025-11-25 clients has no effect. |
-| 8 | `clientInfo` is undefined for protocol 2025-11-25 clients. |
-| 9 | Body limits are those of the HTTP request (`requestLimits`, `useRequest().setMaxInflated()` before `mcp.handle()`). |
-| 10 | A status set in a tool is ignored; headers and cookies set in the route are sent. |
-| 11 | No sessions, prompts, resources, stdio or list-changed messages. Register all tools at start. |
+| 5 | `authorize: () => void` runs in the request's context before a call of a visible tool. What it throws answers the HTTP request; the tool stays in the list. |
+| 6 | `annotations` are hints for the assistant, no protection. Check rights in `visible`, `authorize` or the handler. |
+| 7 | A request with an `Origin` header is refused (403) unless listed in `allowedOrigins`. Assistants send none, browsers do; browsers also need CORS on the route. |
+| 8 | `signal` is aborted only when the connection closes. The cancel message of protocol 2025-11-25 clients has no effect. |
+| 9 | `clientInfo` is undefined for protocol 2025-11-25 clients. |
+| 10 | Body limits are those of the HTTP request (`requestLimits`, `useRequest().setMaxInflated()` before `mcp.handle()`). |
+| 11 | A status set in a tool is ignored; headers and cookies set in the route are sent. |
+| 12 | No sessions, prompts, resources, stdio or list-changed messages. Register all tools at start. |
 
 ## See Also
 

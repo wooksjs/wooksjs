@@ -7,6 +7,17 @@ import { clients, LEGACY, MODERN, NO_INPUT, startServer } from './server'
 
 const text = (value: string) => [{ type: 'text', text: value }]
 
+/** Asks the user for one more right, as OAuth describes it. */
+function needsWrite() {
+  if (useAuthorization().credentials() !== 'write') {
+    useResponse().setHeader(
+      'www-authenticate',
+      'Bearer error="insufficient_scope", scope="animals:write"',
+    )
+    throw new HttpError(403)
+  }
+}
+
 describe.each(clients)('$name', ({ connect, protocol }) => {
   it('names the app and its instructions, which may depend on the request', async () => {
     const instructions = vi.fn(async () => `For ${useAuthorization().credentials()}`)
@@ -268,6 +279,23 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
     }
     expect(new Set(failures).size).toBe(1)
     expect(secret).not.toHaveBeenCalled()
+  })
+
+  it('refuses the request itself when authorize throws', async () => {
+    const handler = vi.fn(() => 'saved')
+    const { url } = await startServer((mcp) => {
+      mcp.tool('read', { inputSchema: NO_INPUT }, () => 'read')
+      mcp.tool('save', { inputSchema: NO_INPUT, authorize: needsWrite }, handler)
+    })
+    const reader = await connect(url, { headers: { authorization: 'Bearer read' } })
+    const writer = await connect(url, { headers: { authorization: 'Bearer write' } })
+
+    expect((await reader.listTools()).tools.map((tool) => tool.name)).toEqual(['read', 'save'])
+    expect((await reader.callTool({ name: 'read' })).content).toEqual(text('read'))
+    // client 2.x reads the scope from the header; with a login of its own it would ask the user for it
+    await expect(reader.callTool({ name: 'save' })).rejects.toThrow(/insufficient scope|forbidden/i)
+    expect(handler).not.toHaveBeenCalled()
+    expect((await writer.callTool({ name: 'save' })).content).toEqual(text('saved'))
   })
 
   it('runs each call as an event of its own, a child of the request', async () => {
