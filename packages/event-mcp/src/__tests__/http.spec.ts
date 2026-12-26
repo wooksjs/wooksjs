@@ -77,7 +77,7 @@ describe('HTTP', () => {
     expect((await post(url, '{"jsonrpc":')).status).toBe(400)
     expect((await post(url, '')).status).toBe(400)
     const xml = { headers: { 'content-type': 'text/xml' } }
-    expect((await post(url, '<a/>', xml)).status).toBe(415)
+    expect((await post(url, callOf('echo'), xml)).status).toBe(415)
     const [noObject] = await messagesOf(await post(url, callOf('echo', [1])))
     expect(noObject.error.code).toBe(-32602)
     expect(log.error).not.toHaveBeenCalled()
@@ -167,9 +167,34 @@ describe('HTTP', () => {
       expect(handler).not.toHaveBeenCalled()
     })
 
-    it('counts for every call of a batch', async () => {
+    // the protocol's own server is more tolerant: it must never run what was not checked here
+    it.each([
+      ['a byte order mark', `\uFEFF${JSON.stringify(callOf('save'))}`],
+      ['a batch', JSON.stringify([callOf('save')])],
+      ['no JSON', '{"jsonrpc":"2.0",'],
+      ['no message', '"tools/call"'],
+      ['nothing', ''],
+    ])('cannot be passed by: %s', async (_, body) => {
       const { url } = await startServer(setup)
-      expect((await post(url, [callOf('echo'), { ...callOf('save'), id: 2 }])).status).toBe(403)
+      const response = await post(url, body)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ jsonrpc: '2.0', id: null, error: {} })
+      expect(handler).not.toHaveBeenCalled()
+    })
+
+    it('cannot be passed by a visible() that fails once', async () => {
+      const visible = vi
+        .fn(() => true)
+        .mockImplementationOnce(() => {
+          throw new HttpError(503)
+        })
+      const { url } = await startServer((mcp) => {
+        mcp.tool('save', { inputSchema: NO_INPUT, visible, authorize: refuse }, handler)
+      })
+      const [message] = await messagesOf(await post(url, callOf('save')))
+      expect(message).toMatchObject({ error: { message: 'There is no tool "save"' } })
+      expect((await post(url, callOf('save'))).status).toBe(403)
+      expect(visible).toHaveBeenCalledTimes(2)
       expect(handler).not.toHaveBeenCalled()
     })
 
@@ -298,16 +323,6 @@ describe('HTTP', () => {
     )
     const [message] = await messagesOf(response!)
     expect(message.result.structuredContent).toEqual({ a: 1 })
-  })
-
-  it('keeps the calls of one batch apart', async () => {
-    const { url } = await startServer(echo)
-    const batch = [callOf('echo', { n: 1 }), { ...callOf('echo', { n: 2 }), id: 2 }]
-    const messages = await messagesOf(await post(url, batch))
-    expect(messages.map(({ id, result }) => [id, result.structuredContent])).toEqual([
-      [1, { n: 1 }],
-      [2, { n: 2 }],
-    ])
   })
 
   it('reads the params of the route in a tool', async () => {

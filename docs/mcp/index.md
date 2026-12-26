@@ -211,7 +211,24 @@ Assistants call from their servers and send no `Origin` header. A browser always
 createMcpApp({ name: 'Shop', allowedOrigins: ['https://chat.example.com'] }, http)
 ```
 
-For a page of another site, add [CORS](/webapp/headers) to the route.
+A page of another site also needs [CORS](/webapp/headers#cors). The browser asks before the call, on a route of its own, because `http.all('/mcp')` belongs to the tools:
+
+```ts
+const page = { 'access-control-allow-origin': 'https://chat.example.com' }
+
+http.options('/mcp', () => {
+  useResponse().setHeaders({
+    ...page,
+    'access-control-allow-methods': 'POST',
+    'access-control-allow-headers':
+      'content-type, authorization, mcp-protocol-version, mcp-method, mcp-name',
+  })
+})
+http.all('/mcp', () => {
+  useResponse().setHeaders(page)
+  return mcp.handle()
+})
+```
 
 ## Long work
 
@@ -232,7 +249,9 @@ mcp.tool('import_animals', { inputSchema: { type: 'object' } }, async () => {
 
 ## The route
 
-- The [body limits](/webapp/body-limits) of the HTTP app apply: 10 MB if you set nothing.
+- `mcp.handle()` reads the body, and nothing reads it before. So a check in the route can look at the headers first. The [body limits](/webapp/body-limits) of the HTTP app apply: 10 MB if you set nothing.
+- `visible`, `authorize` and the tool run after the whole body is in, in this order. For a login that may end during a slow upload, check it again there.
+- A request brings one message, so at most one call. A list of messages gets the status 400.
 - Headers that the route sets with `useResponse()` are sent. The status belongs to the protocol, so a tool cannot change it.
 - Several routes can serve the same tools, for example `/mcp/:tenant`. A tool reads the parameter with `useRouteParams()`.
 - Call `createMcpApp()` twice for two sets of tools on two routes.
@@ -276,12 +295,12 @@ If the tool reads the request, give a context of [`prepareTestHttpContext()`](/w
 | `annotations` | hints: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` |
 | `visible` | whether the user of this request has the tool |
 | `authorize` | throws an `HttpError` to refuse the request before a call, for example with 403 |
-| `_meta` | data for the program of the assistant |
+| `_meta` | data for the program of the assistant. ChatGPT, for example, hands over files for the fields in `{ 'openai/fileParams': ['file'] }` |
 
-`useMcpCall<T>()` returns `{ tool, input, clientInfo, signal, progress }`. `clientInfo` is the name and version of the assistant's program. Clients of the protocol version 2025-11-25 do not send it with a call.
+`useMcpCall<T>()` returns `{ tool, input, clientInfo, signal, progress }`. `clientInfo` is the name and version of the assistant's program. Clients of the protocol versions before 2026-07-28 do not send it with a call.
 
 `mcp.listTools()` gives the tools that the current request can see.
 
 ## What it supports
 
-Both protocol versions that assistants speak: 2026-07-28 and 2025-11-25. Every request stands alone, so any number of instances can serve them, without shared state. Only tools over HTTP are supported: no prompts, no resources, no programs on the command line (stdio).
+The protocol version 2026-07-28, and the older ones back to 2024-10-07. Every request stands alone, so any number of instances can serve them, without shared state. Only tools over HTTP are supported: no prompts, no resources, no programs on the command line (stdio).

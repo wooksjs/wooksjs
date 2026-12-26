@@ -4,12 +4,7 @@ import {
   ProtocolErrorCode,
   Server,
 } from '@modelcontextprotocol/server'
-import type {
-  CallToolRequest,
-  CallToolResult,
-  ServerContext,
-  Tool,
-} from '@modelcontextprotocol/server'
+import type { CallToolResult, ServerContext, Tool } from '@modelcontextprotocol/server'
 import type { TConsoleBase } from '@prostojs/logger'
 import { current, getContextInjector, run } from '@wooksjs/event-core'
 import type { EventContext, EventContextOptions } from '@wooksjs/event-core'
@@ -28,6 +23,12 @@ const TOOL_NAME = /^[\w.-]{1,128}$/
 
 /** All the assistant reads about an unexpected error. */
 const UNEXPECTED = 'Internal error'
+
+/** A message of the protocol, not checked yet. */
+interface TMessage {
+  method?: unknown
+  params?: { name?: unknown }
+}
 
 interface TRegisteredTool {
   description: Tool
@@ -113,9 +114,14 @@ export class WooksMcp extends WooksAdapterBase {
     })
 
     const body = (await rawBody()).toString()
-    const parsedBody = parseJson(body)
-    await this.authorize(parsedBody)
-    const server = this.createServer(ctx, abort.signal, await this.getInstructions(parsedBody))
+    const message = parseMessage(body)
+    if (!message) {
+      return refuseMessage()
+    }
+    const tool = await this.findTool(message)
+    // Before the protocol answers, so that an error can still decide the status of the response
+    await tool?.authorize?.()
+    const server = this.createServer(ctx, abort.signal, tool, await this.getInstructions(message))
     let failure: Error | undefined
     const answer = await createMcpHandler(() => server, {
       // the list of tools does not change, so there is nothing to subscribe to
@@ -132,7 +138,8 @@ export class WooksMcp extends WooksAdapterBase {
         body,
         signal: abort.signal,
       }),
-      { parsedBody },
+      // so it cannot understand the body in another way than the checks above
+      { parsedBody: message },
     )
     if (answer.status >= 500) {
       this.logger.error('MCP request failed', failure)
@@ -142,32 +149,26 @@ export class WooksMcp extends WooksAdapterBase {
     return answer
   }
 
-  /** Before the protocol answers, so that an error can still decide the status of the response. */
-  private async authorize(parsedBody: unknown): Promise<void> {
-    // clients of older protocols may send several messages at once
-    for (const message of [parsedBody].flat() as Array<Partial<CallToolRequest> | null>) {
-      const tool =
-        message?.method === 'tools/call' ? this.tools.get(message.params?.name ?? '') : undefined
-      if (tool?.authorize && (await this.isVisible(tool))) {
-        await tool.authorize()
-      }
-    }
+  /** The tool that the message calls, if the user can see it. */
+  private async findTool({ method, params }: TMessage): Promise<TRegisteredTool | undefined> {
+    const tool = method === 'tools/call' ? this.tools.get(params?.name as string) : undefined
+    return tool && (await this.isVisible(tool)) ? tool : undefined
   }
 
   /** Only the message that opens a connection carries them, so only it asks for them. */
-  private getInstructions(message: unknown): string | undefined | Promise<string | undefined> {
+  private getInstructions({ method }: TMessage): string | undefined | Promise<string | undefined> {
     const { instructions } = this.opts
     if (typeof instructions !== 'function') {
       return instructions
     }
-    const method = (message as { method?: unknown } | null | undefined)?.method
     return method === 'initialize' || method === 'server/discover' ? instructions() : undefined
   }
 
-  /** The protocol's own server, one for each HTTP request. */
+  /** The protocol's own server, one for each HTTP request. It runs `tool` and no other one. */
   private createServer(
     ctx: EventContext,
     signal: AbortSignal,
+    tool: TRegisteredTool | undefined,
     instructions: string | undefined,
   ): Server {
     const { name, version = '1.0.0' } = this.opts
@@ -176,8 +177,7 @@ export class WooksMcp extends WooksAdapterBase {
       tools: await run(ctx, () => this.listTools()),
     }))
     server.setRequestHandler('tools/call', async ({ params }, { mcpReq }) => {
-      const tool = this.tools.get(params.name)
-      if (!tool || !(await run(ctx, () => this.isVisible(tool)))) {
+      if (tool?.description.name !== params.name) {
         throw new ProtocolError(
           ProtocolErrorCode.InvalidParams,
           `There is no tool "${params.name}"`,
@@ -265,13 +265,24 @@ function assertObjectSchema(tool: string, option: string, schema: object | undef
   }
 }
 
-/** `undefined` for a text that is no JSON: the protocol answers it. */
-function parseJson(text: string): unknown {
+/** `undefined` for anything but one message: the current protocol has no batches. */
+function parseMessage(text: string): TMessage | undefined {
   try {
-    return JSON.parse(text)
+    const message: unknown = JSON.parse(text)
+    return typeof message === 'object' && !Array.isArray(message)
+      ? ((message as TMessage | null) ?? undefined)
+      : undefined
   } catch {
     return undefined
   }
+}
+
+function refuseMessage(): Response {
+  const error = {
+    code: ProtocolErrorCode.InvalidRequest,
+    message: 'The body must be one JSON-RPC message',
+  }
+  return Response.json({ jsonrpc: '2.0', id: null, error }, { status: 400 })
 }
 
 function toWebHeaders(headers: IncomingHttpHeaders): Headers {

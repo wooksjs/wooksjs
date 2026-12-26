@@ -66,11 +66,13 @@ A failed tool is a normal answer with `isError: true` and HTTP status 200. To re
 | 5 | `authorize: () => void` runs in the request's context before a call of a visible tool. What it throws answers the HTTP request; the tool stays in the list. |
 | 6 | `annotations` are hints for the assistant, no protection. Check rights in `visible`, `authorize` or the handler. |
 | 7 | A request with an `Origin` header is refused (403) unless listed in `allowedOrigins`. Assistants send none, browsers do; browsers also need CORS on the route. |
-| 8 | `signal` is aborted only when the connection closes. The cancel message of protocol 2025-11-25 clients has no effect. |
-| 9 | `clientInfo` is undefined for protocol 2025-11-25 clients. |
+| 8 | `signal` is aborted only when the connection closes. The cancel message of clients before protocol 2026-07-28 has no effect. |
+| 9 | `clientInfo` is undefined for clients before protocol 2026-07-28 (they work back to 2024-10-07). |
 | 10 | Body limits are those of the HTTP request (`requestLimits`, `useRequest().setMaxInflated()` before `mcp.handle()`). |
 | 11 | A status set in a tool is ignored; headers and cookies set in the route are sent. |
 | 12 | No sessions, prompts, resources, stdio or list-changed messages. Register all tools at start. |
+| 13 | One message per request: a batch gets 400. `visible`, then `authorize`, then the tool run after the whole body is in. |
+| 14 | Browsers: `allowedOrigins`, plus `http.options('/mcp')` with `mcp-protocol-version, mcp-method, mcp-name` in `access-control-allow-headers`. |
 
 ## See Also
 
