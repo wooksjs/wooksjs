@@ -107,14 +107,18 @@ export async function* readParts(
     if (done) {
       throw new HttpError(400, 'Unexpected end of multipart body')
     }
-    buffer = Buffer.concat([buffer, value])
+    buffer = buffer.length > 0 ? Buffer.concat([buffer, value]) : value
+  }
+  /** How much of `data` is surely content: a delimiter may be cut off at its end. */
+  const beforeCutDelimiter = (data: Buffer) => {
+    const start = data.indexOf('\r', Math.max(0, data.length - delimiter.length + 1))
+    return start < 0 ? data.length : start
   }
   /** The next piece of the content before the delimiter; `undefined` once that was reached. */
   const nextPiece = async (): Promise<Buffer | undefined> => {
     for (;;) {
       const end = buffer.indexOf(delimiter)
-      // (a delimiter may be cut off at the end of the buffer)
-      const safe = end >= 0 ? end : buffer.length - delimiter.length + 1
+      const safe = end >= 0 ? end : beforeCutDelimiter(buffer)
       if (safe > 0) {
         const piece = buffer.subarray(0, safe)
         buffer = buffer.subarray(safe)
