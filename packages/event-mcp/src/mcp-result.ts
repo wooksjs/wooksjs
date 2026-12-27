@@ -37,7 +37,12 @@ export function toCallToolResult(value: unknown): CallToolResult {
 
 /** An object whose JSON has the same keys. (What is inside of it is sent as JSON anyway.) */
 function isPlainObject(value: object): value is Record<string, unknown> {
-  return Object.getPrototypeOf(value) === Object.prototype && !('toJSON' in value)
+  return (
+    Object.getPrototypeOf(value) === Object.prototype &&
+    !('toJSON' in value) &&
+    // the protocol package refuses a key that is no text
+    Object.getOwnPropertySymbols(value).length === 0
+  )
 }
 
 /** One message of the user with the text that the handler of a prompt returned. */

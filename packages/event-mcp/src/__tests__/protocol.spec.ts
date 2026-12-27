@@ -96,6 +96,7 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
       add('object', { total: 1, at: new Date(0) })
       add('instance', new Animal())
       add('own_json', { secret: 1, toJSON: () => ({ total: 3 }) })
+      add('tagged', { total: 4, [Symbol('source')]: 'cache' })
       add('async', Promise.resolve({ total: 2 }))
       add('string', 'Saved')
       add('nothing', undefined)
@@ -124,6 +125,7 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
       content: text('{"total":3}'),
       structuredContent: { total: 3 },
     })
+    expect((await call('tagged')).structuredContent).toEqual({ total: 4 })
     expect(await call('async')).toEqual({
       content: text('{"total":2}'),
       structuredContent: { total: 2 },
