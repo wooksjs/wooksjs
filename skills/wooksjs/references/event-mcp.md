@@ -35,7 +35,7 @@ http.all('/mcp', () => mcp.handle())
 
 | Symbol | Use |
 |---|---|
-| `createMcpApp({ name, version?, instructions?, allowedOrigins?, errorText?, logger? }, http?)` | `instructions`: text or (async) function in the request's context, called only when a client connects |
+| `createMcpApp({ name, version?, instructions?, allowedOrigins?, errorText?, logError?, logger? }, http?)` | `instructions`: text or (async) function in the request's context, called only when a client connects |
 | `mcp.tool(name, { title?, description?, inputSchema, outputSchema?, annotations?, _meta?, visible?, authorize? }, handler)` | throws for a duplicate name, a name outside `A-Z a-z 0-9 _ - .` (max 128) and a schema whose root is not `type: 'object'` |
 | `mcp.prompt(name, { title?, description?, visible? }, handler)` | the handler returns a string (or a promise of one) = one user message. No inputs. Same name rule as a tool; a tool and a prompt may share a name |
 | `mcp.handle()` | inside an HTTP handler; return its result |
@@ -58,6 +58,8 @@ Object → `structuredContent` plus the same JSON as text. String → text. Arra
 | `McpToolError` | code, message, data | no |
 | `HttpError` below 500 | code and message | no |
 | anything else, also `HttpError` >= 500 | `Internal error` | error |
+
+`logError(error, message)` replaces the log line of an unexpected error (whole error by default: its message can quote private data). `message`: `Uncaught error in the tool "save"`.
 
 A failed tool is a normal answer with `isError: true` and HTTP status 200. To refuse the whole request (no login), throw `HttpError(401)` in the route before `mcp.handle()`. To refuse one tool with an HTTP status (a missing OAuth scope: 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="x"`), set the header and throw in the tool's `authorize`.
 

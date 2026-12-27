@@ -132,6 +132,22 @@ const mcp = createMcpApp({
 })
 ```
 
+### Your own log {#log-error}
+
+An unexpected error is logged as a whole, and its message can quote private data, such as a line of a document. With `logError` you decide what is written:
+
+```ts
+const mcp = createMcpApp({
+  name: 'Shop',
+  logError: (error, message) => {
+    // Uncaught error in the tool "save": TypeError
+    console.error(`${message}: ${error instanceof Error ? error.name : 'no Error'}`)
+  },
+})
+```
+
+It is called for a tool, a prompt and their `visible`, in the context of the call or of the request. The assistant still reads `Internal error`.
+
 ## Who can call what
 
 A call is an event of its own, a child of the HTTP request. All composables that read the request work in a tool: `useAuthorization()`, `useCookies()`, or [your own](/wooks/custom-composables) `useUser()`.
@@ -307,6 +323,7 @@ For a prompt, give `{ prompt: 'plan_check_up' }`. If the function reads the requ
 | `instructions` | a text about the whole app. A function can depend on the user, and may be async |
 | `allowedOrigins` | web pages that may use the tools and prompts, or `'*'` for [every page](#requests-from-web-pages) |
 | `errorText` | the text for an error of your own |
+| `logError` | [writes an unexpected error](#log-error) in place of the logger |
 | `logger` | a logger in place of that of the HTTP app |
 
 `mcp.tool(name, options, handler)`. The name has up to 128 letters, digits, `_`, `-` and `.`

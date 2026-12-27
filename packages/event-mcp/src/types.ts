@@ -28,6 +28,12 @@ export interface TWooksMcpOptions {
    * `HttpError` below 500, and nothing about any other error, which it writes to the log.
    */
   errorText?: (error: unknown) => string | undefined
+  /**
+   * Writes an unexpected error of a tool or a prompt to a log of your own, in place of `logger`.
+   * `message` says where it happened, for example `Uncaught error in the tool "save"`. By default
+   * the whole error is logged: its message can quote private data.
+   */
+  logError?: (error: unknown, message: string) => void
   /** Custom logger. */
   logger?: TConsoleBase
 }

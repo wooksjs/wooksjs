@@ -281,7 +281,7 @@ export class WooksMcp extends WooksAdapterBase {
       return visible ? await visible() : true
     } catch (error) {
       if (!expectedErrorTexts(error)) {
-        this.logger.error(`The ${label} is hidden, visible() failed`, error)
+        this.logError(error, `The ${label} is hidden, visible() failed`)
       }
       return false
     }
@@ -337,14 +337,32 @@ export class WooksMcp extends WooksAdapterBase {
       const text = this.opts.errorText?.(error)
       texts = text === undefined ? expectedErrorTexts(error) : [text]
     } catch (error_) {
-      this.logger.error(`No text for an error of the ${label}`, error_)
+      this.logError(error_, `No text for an error of the ${label}`)
     }
     if (!texts) {
       // a handler that stops because the client is gone did nothing wrong
       const stopped = signal.aborted && (error as Error | undefined)?.name === 'AbortError'
-      this.logger[stopped ? 'debug' : 'error'](`Uncaught error in the ${label}`, error)
+      const message = `Uncaught error in the ${label}`
+      if (stopped) {
+        this.logger.debug(message, error)
+      } else {
+        this.logError(error, message)
+      }
     }
     return texts
+  }
+
+  private logError(error: unknown, message: string): void {
+    const { logError } = this.opts
+    if (!logError) {
+      this.logger.error(message, error)
+      return
+    }
+    try {
+      logError(error, message)
+    } catch (error_) {
+      this.logger.error(`logError failed. ${message}`, error_)
+    }
   }
 }
 

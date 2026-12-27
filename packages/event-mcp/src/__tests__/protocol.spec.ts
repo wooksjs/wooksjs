@@ -1,4 +1,10 @@
-import { HttpError, useAuthorization, useResponse, useRouteParams } from '@wooksjs/event-http'
+import {
+  HttpError,
+  useAuthorization,
+  useRequest,
+  useResponse,
+  useRouteParams,
+} from '@wooksjs/event-http'
 import { current, eventTypeKey, key, useLogger } from '@wooksjs/event-core'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -231,6 +237,50 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
     for (const name of ['fail', 'broken-map']) {
       expect((await client.callTool({ name })).content).toEqual(text('Internal error'))
     }
+  })
+
+  it('hands an unexpected error to logError in place of the log, in the context of the call', async () => {
+    const lines: string[] = []
+    const { url, log } = await startServer(
+      (mcp) => {
+        mcp.tool('fail', { inputSchema: NO_INPUT }, () => {
+          throw new RangeError('hunter2')
+        })
+        mcp.tool('refuse', { inputSchema: NO_INPUT }, () => {
+          throw new McpToolError('no')
+        })
+        const visible = () => {
+          throw new SyntaxError('hunter2')
+        }
+        mcp.tool('broken', { inputSchema: NO_INPUT, visible }, () => 'x')
+        mcp.tool('unlogged', { inputSchema: NO_INPUT }, () => {
+          throw new Error('unlogged')
+        })
+      },
+      {
+        logError: (error, message) => {
+          if ((error as Error).message === 'unlogged') {
+            throw new Error('hunter3')
+          }
+          const agent = useRequest().headers['x-user'] as string
+          lines.push(`${message}: ${(error as Error).name} (${agent})`)
+        },
+      },
+    )
+    const client = await connect(url, { headers: { 'x-user': 'ada' } })
+
+    expect((await client.callTool({ name: 'fail' })).content).toEqual(text('Internal error'))
+    expect(lines).toEqual(['Uncaught error in the tool "fail": RangeError (ada)'])
+    await client.callTool({ name: 'refuse' })
+    expect(lines).toHaveLength(1)
+    await client.listTools()
+    expect(lines[1]).toBe('The tool "broken" is hidden, visible() failed: SyntaxError (ada)')
+    expect(log.error).not.toHaveBeenCalled()
+
+    // a mistake in logError itself is no answer for the assistant, and is not lost
+    expect((await client.callTool({ name: 'unlogged' })).content).toEqual(text('Internal error'))
+    expect(log.error).toHaveBeenCalledTimes(1)
+    expect(log.error.mock.calls[0][0]).toContain('logError')
   })
 
   it('hides a tool from the list and from calls', async () => {
