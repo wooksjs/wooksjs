@@ -1,3 +1,10 @@
+## [0.8.34](https://github.com/wooksjs/wooksjs/compare/v0.8.33...v0.8.34) (2026-12-27)
+
+
+### Features
+
+* **event-mcp:** logError may be async ([80ebe0d](https://github.com/wooksjs/wooksjs/commit/80ebe0d119a985a7086e62e8f7579b80ca3bc59c))
+* **event-mcp:** logError writes an unexpected error to a log of your own ([319dbf9](https://github.com/wooksjs/wooksjs/commit/319dbf9dec5cb425ebb88b5f60f4e4a112e28d3b))
 ## [0.8.33](https://github.com/wooksjs/wooksjs/compare/v0.8.32...v0.8.33) (2026-12-27)
 
 
