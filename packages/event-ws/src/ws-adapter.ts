@@ -35,16 +35,16 @@ const MAX_HELD_MESSAGES = 1000
 const MAX_HELD_BYTES = 1024 * 1024 // 1 MB
 
 /**
- * Events registered with `onMessage()`, per Wooks instance: every WS adapter of the instance
- * serves them. The router is shared with HTTP, CLI and workflow routes, so a client's `event` is
- * looked up in it only when it is one of these.
+ * Events registered with `onMessage()` and the method each has in the router, per Wooks instance:
+ * every WS adapter of the instance serves them. The router is shared with HTTP, CLI and workflow
+ * routes, so a client's `event` is looked up in it only when it is one of these.
  */
-const messageEvents = new WeakMap<Wooks, Set<string>>()
+const messageEvents = new WeakMap<Wooks, Map<string, string>>()
 
-function messageEventsOf(wooks: Wooks): Set<string> {
+function messageEventsOf(wooks: Wooks): Map<string, string> {
   let events = messageEvents.get(wooks)
   if (!events) {
-    events = new Set()
+    events = new Map()
     messageEvents.set(wooks, events)
   }
   return events
@@ -78,7 +78,7 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
   private readonly serializer: (msg: WsReplyMessage | WsPushMessage) => string | Buffer
   private readonly parser: (raw: Buffer | string) => WsClientMessage
   private readonly maxMessageSize: number
-  private readonly events: Set<string>
+  private readonly events: Map<string, string>
   private readonly state: WsAdapterState
 
   private onConnectHandler?: TWooksHandler
@@ -146,8 +146,9 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
     path: string,
     handler: TWooksHandler<ResType>,
   ) {
-    this.events.add(event)
-    return this.on<ResType, ParamsType>(routeMethod(event), path, handler)
+    const method = routeMethod(event)
+    this.events.set(event, method)
+    return this.on<ResType, ParamsType>(method, path, handler)
   }
 
   /**
@@ -403,9 +404,8 @@ export class WooksWs extends WooksAdapterBase implements WooksUpgradeHandler {
         const msgCtx = current()
         let handlers: TWooksHandler[] | null
         try {
-          const match = this.events.has(event)
-            ? this.wooks.matchRoute(routeMethod(event), path)
-            : null
+          const method = this.events.get(event)
+          const match = method === undefined ? null : this.wooks.matchRoute(method, path)
           handlers = this.wooks.applyRoute(event, match, msgCtx)
         } catch (error) {
           // Thrown from the socket's listener it would end the process
