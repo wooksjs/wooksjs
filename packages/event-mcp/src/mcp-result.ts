@@ -1,5 +1,5 @@
 import { isCallToolResult } from '@modelcontextprotocol/server'
-import type { CallToolResult } from '@modelcontextprotocol/server'
+import type { CallToolResult, GetPromptResult } from '@modelcontextprotocol/server'
 
 /** A result that is sent as it is, see {@link mcpResult}. */
 export class McpResult {
@@ -33,6 +33,14 @@ export function toCallToolResult(value: unknown): CallToolResult {
     result.structuredContent = JSON.parse(text)
   }
   return result
+}
+
+/** One message of the user with the text that the handler of a prompt returned. */
+export function toPromptResult(text: unknown): GetPromptResult {
+  if (typeof text !== 'string') {
+    throw new TypeError('The handler of a prompt must return a string')
+  }
+  return { messages: [{ role: 'user', content: { type: 'text', text } }] }
 }
 
 export function textResult(texts: string[]): CallToolResult {

@@ -249,6 +249,29 @@ mcp.tool('import_animals', { inputSchema: { type: 'object' } }, async () => {
 - `progress(done, total?, message?)` tells the assistant how far the work is. If it did not ask for this, nothing is sent.
 - `signal` is aborted when the client closes the connection before the tool has answered. Give it to `fetch` or to your database, and the work stops.
 
+## Prompts
+
+A **prompt** is a ready-made text that a person picks in the program of the assistant, so nobody has to type it again. The assistant chooses a tool, a person chooses a prompt.
+
+```ts
+mcp.prompt(
+  'plan_check_up',
+  {
+    title: 'Plan a check-up',
+    description: 'Finds an animal and suggests days for its yearly check-up.',
+  },
+  () => 'Ask me for the name of my animal. Find it, then suggest three days for its check-up.',
+)
+```
+
+In Claude Code this is the command `/mcp__vet__plan_check_up`, if you added the server with the name `vet`. The text is sent to the assistant as a message of the user.
+
+- The handler returns a string, and may be async. A prompt has no input.
+- It is an event of its own like the call of a tool, so it can read the request, for example with `useAuthorization()`. `useMcpCall().prompt` is its name, and `tool` is then `''`.
+- `visible` works [as for a tool](#who-can-call-what). There is no `authorize`: throw in the handler.
+- The program of the assistant shows an error to the person. The texts follow [the same rules](#errors) as for tools. If the handler returns anything but a string, that is an unexpected error.
+- A tool and a prompt may have the same name.
+
 ## The route
 
 - `mcp.handle()` reads the body, and nothing reads it before. So a check in the route can look at the headers first. The [body limits](/webapp/body-limits) of the HTTP app apply: 10 MB if you set nothing.
@@ -271,7 +294,7 @@ const runInCall = prepareTestMcpContext({ tool: 'greet', input: { name: 'Ada' } 
 runInCall(() => greet()) // 'Hello, Ada'
 ```
 
-If the tool reads the request, give a context of [`prepareTestHttpContext()`](/webapp/testing) as `parentCtx`.
+For a prompt, give `{ prompt: 'plan_check_up' }`. If the function reads the request, give a context of [`prepareTestHttpContext()`](/webapp/testing) as `parentCtx`.
 
 ## Options
 
@@ -282,7 +305,7 @@ If the tool reads the request, give a context of [`prepareTestHttpContext()`](/w
 | `name` | the name of the app, as the assistant sees it |
 | `version` | its version, `'1.0.0'` if you leave it out |
 | `instructions` | a text about the whole app. A function can depend on the user, and may be async |
-| `allowedOrigins` | web pages that may call the tools, or `'*'` for [every page](#requests-from-web-pages) |
+| `allowedOrigins` | web pages that may use the tools and prompts, or `'*'` for [every page](#requests-from-web-pages) |
 | `errorText` | the text for an error of your own |
 | `logger` | a logger in place of that of the HTTP app |
 
@@ -299,10 +322,18 @@ If the tool reads the request, give a context of [`prepareTestHttpContext()`](/w
 | `authorize` | throws an `HttpError` to refuse the request before a call, for example with 403 |
 | `_meta` | data for the program of the assistant. ChatGPT, for example, hands over files for the fields in `{ 'openai/fileParams': ['file'] }` |
 
-`useMcpCall<T>()` returns `{ tool, input, clientInfo, signal, progress }`. `clientInfo` is the name and version of the assistant's program. Clients of the protocol versions before 2026-07-28 do not send it with a call.
+`mcp.prompt(name, options, handler)`. The same rule for the name.
+
+| Option | Meaning |
+|---|---|
+| `title` | the name for people |
+| `description` | what the prompt is for |
+| `visible` | whether the user of this request has the prompt |
+
+`useMcpCall<T>()` returns `{ tool, prompt, input, clientInfo, signal, progress }`. `clientInfo` is the name and version of the assistant's program. Clients of the protocol versions before 2026-07-28 do not send it with a call.
 
 `mcp.listTools()` gives the tools that the current request can see.
 
 ## What it supports
 
-The protocol version 2026-07-28, and the older ones back to 2024-10-07. Every request stands alone, so any number of instances can serve them, without shared state. Only tools over HTTP are supported: no prompts, no resources, no programs on the command line (stdio).
+The protocol version 2026-07-28, and the older ones back to 2024-10-07. Every request stands alone, so any number of instances can serve them, without shared state. Tools and prompts over HTTP are supported: no inputs of prompts, no resources, no programs on the command line (stdio).

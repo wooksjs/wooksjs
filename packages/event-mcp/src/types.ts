@@ -23,7 +23,7 @@ export interface TWooksMcpOptions {
    */
   allowedOrigins?: string[] | '*'
   /**
-   * What the assistant reads about an error of a tool. Asked first for every error, in the context
+   * What the assistant reads about an error of a tool or a prompt. Asked first for every error, in the context
    * of the call. For `undefined` the adapter decides: the message of an `McpToolError` or of an
    * `HttpError` below 500, and nothing about any other error, which it writes to the log.
    */
@@ -60,15 +60,33 @@ export interface TMcpToolOptions {
   authorize?: () => void | Promise<void>
 }
 
-/** The current call of a tool, see {@link useMcpCall}. */
+/** What a person learns about a prompt, and who can see it. */
+export interface TMcpPromptOptions {
+  /** The name for people. */
+  title?: string
+  /** What the prompt is for. A person chooses it by this text. */
+  description?: string
+  /**
+   * Whether the user of this request can see and use the prompt. Runs in the context of the HTTP
+   * request. A prompt whose check throws is hidden.
+   */
+  visible?: () => boolean | Promise<boolean>
+}
+
+/** The current call of a tool or a prompt, see {@link useMcpCall}. */
 export interface TMcpCall<T = Record<string, unknown>> {
-  /** The name of the tool. */
+  /** The name of the tool, `''` in a prompt. */
   tool: string
-  /** The input as the assistant sent it: always an object, but not checked against the schema. */
+  /** The name of the prompt. Only in a prompt. */
+  prompt?: string
+  /**
+   * The input as the assistant sent it: always an object, but not checked against the schema. Empty
+   * in a prompt.
+   */
   input: T
   /** The program of the assistant, if it says so: clients of the protocol 2025-11-25 do not. */
   clientInfo?: { name: string; version: string }
-  /** Aborted when the client closes the connection before the tool has answered. */
+  /** Aborted when the client closes the connection before the answer is ready. */
   signal: AbortSignal
   /**
    * Tells the client how far the call is: `progress(3, 10, 'Reading files')`. Each number is

@@ -15,7 +15,7 @@ description: >-
   WsError), @wooksjs/event-wf (createWfApp, useWfState, pause/resume,
   StepRetriableError, attachCleanup,
   outlets, swapStrategy, WF_ error codes, mintWfToken),
-  @wooksjs/event-mcp (createMcpApp, useMcpCall, MCP tools),
+  @wooksjs/event-mcp (createMcpApp, MCP tools and prompts),
   @wooksjs/ws-client (createWsClient, RPC), "A second copy of
   @wooksjs/event-core" / "Incompatible versions" warnings. Not for moostjs
   or generic Node servers.
@@ -131,7 +131,7 @@ Read the reference file that matches the task. Do not load all files — only wh
 | Workflow core     | [event-wf.md](references/event-wf.md)             | Steps, flows, schema syntax, pause/resume, useWfState                |
 | Workflow outlets  | [wf-outlets.md](references/wf-outlets.md)         | Forms and email links, state stores + `hashHandles`, tokens (swapStrategy, renewStateToken), trigger handler, WF_ refusal codes, access lists (allow/resumeOnly/startOnly/block), around/beforeResume/beforePersist/renderEnvelope, mintWfToken |
 | Workflow advanced | [wf-advanced.md](references/wf-advanced.md)       | Parent context, spies, error handling, testing                       |
-| MCP tools         | [event-mcp.md](references/event-mcp.md)           | Offering functions to AI assistants: tools, input/result, errors for the model, visibility per user, progress, `Origin` |
+| MCP tools         | [event-mcp.md](references/event-mcp.md)           | Offering functions to AI assistants: tools, prompts, input/result, errors for the model, visibility per user, progress, `Origin` |
 | WS client         | [ws-client.md](references/ws-client.md)           | Browser/Node WS client, RPC, subscriptions, reconnection             |
 
 ## Cross-cutting pointers

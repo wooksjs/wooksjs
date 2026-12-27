@@ -5,7 +5,8 @@ import { mcpKind } from '../mcp-kind'
 import type { TMcpCall } from '../types'
 
 /**
- * The current call of a tool: its input, the program of the assistant, a signal and `progress()`.
+ * The current call of a tool or a prompt: its name, its input, the program of the assistant, a
+ * signal and `progress()`.
  *
  * @example
  * ```ts

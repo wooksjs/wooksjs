@@ -19,6 +19,12 @@ describe('prepareTestMcpContext', () => {
     expect(progress).toHaveBeenCalledWith(1, 2)
   })
 
+  it('runs a function as a prompt', () => {
+    prepareTestMcpContext({ prompt: 'ingest' })(() => {
+      expect(useMcpCall()).toMatchObject({ prompt: 'ingest', tool: '', input: {} })
+    })
+  })
+
   it('takes an HTTP request as the parent', () => {
     const http = prepareTestHttpContext({ url: '/mcp', headers: { authorization: 'Bearer ada' } })
     const parentCtx = http(() => current())

@@ -369,6 +369,14 @@ describe('registration', () => {
     expect(add('a', NO_INPUT)).not.toThrow()
   })
 
+  it('checks the names of prompts apart from those of tools', async () => {
+    const { mcp } = await startServer(echo)
+    const add = (name: string) => () => mcp.prompt(name, {}, () => '')
+    expect(add('echo')).not.toThrow()
+    expect(add('echo')).toThrow(/prompt "echo" is already registered/)
+    expect(add('two words')).toThrow(/"two words" is not a name for a prompt/)
+  })
+
   it('refuses to handle anything but an HTTP request', async () => {
     const { mcp } = await startServer(echo)
     await expect(mcp.handle()).rejects.toThrow('No active event context')
@@ -398,6 +406,15 @@ describe('observability', () => {
       ['POST', 'Handler:routed', '/mcp'],
       ['Event:start', { eventType: 'mcp' }],
       ['MCP', 'Handler:routed', 'echo'],
+    ])
+
+    seen.length = 0
+    const { url: other } = await startServer((mcp) => mcp.prompt('echo', {}, () => 'text'))
+    await (await post(other, { ...callOf('echo'), method: 'prompts/get' })).text()
+    // not the route of the tool with the same name
+    expect(seen.slice(2)).toEqual([
+      ['Event:start', { eventType: 'mcp' }],
+      ['MCP', 'Handler:routed', 'prompt:echo'],
     ])
   })
 })

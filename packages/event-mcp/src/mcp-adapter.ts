@@ -4,7 +4,13 @@ import {
   ProtocolErrorCode,
   Server,
 } from '@modelcontextprotocol/server'
-import type { CallToolResult, ServerContext, Tool } from '@modelcontextprotocol/server'
+import type {
+  CallToolResult,
+  GetPromptResult,
+  Prompt,
+  ServerContext,
+  Tool,
+} from '@modelcontextprotocol/server'
 import type { TConsoleBase } from '@prostojs/logger'
 import { current, getContextInjector, run } from '@wooksjs/event-core'
 import type { EventContext, EventContextOptions } from '@wooksjs/event-core'
@@ -15,11 +21,11 @@ import type { TWooksHandler, Wooks } from 'wooks'
 
 import { createMcpContext } from './event-mcp'
 import { expectedErrorTexts } from './mcp-error'
-import { textResult, toCallToolResult } from './mcp-result'
-import type { TMcpCall, TMcpToolOptions, TWooksMcpOptions } from './types'
+import { textResult, toCallToolResult, toPromptResult } from './mcp-result'
+import type { TMcpCall, TMcpPromptOptions, TMcpToolOptions, TWooksMcpOptions } from './types'
 
 /** The names every client accepts, as the protocol recommends them. */
-const TOOL_NAME = /^[\w.-]{1,128}$/
+const NAME = /^[\w.-]{1,128}$/
 
 /** All the assistant reads about an unexpected error. */
 const UNEXPECTED = 'Internal error'
@@ -30,18 +36,24 @@ interface TMessage {
   params?: { name?: unknown }
 }
 
-interface TRegisteredTool {
-  description: Tool
+interface TRegistered<T extends Tool | Prompt> {
+  /** For messages: `tool "find_animals"`. */
+  label: string
+  description: T
   visible: TMcpToolOptions['visible']
-  authorize: TMcpToolOptions['authorize']
   handler: TWooksHandler
 }
 
-/** MCP adapter for Wooks: offers functions of the app to AI assistants as tools. */
+interface TRegisteredTool extends TRegistered<Tool> {
+  authorize: TMcpToolOptions['authorize']
+}
+
+/** MCP adapter for Wooks: offers functions of the app to AI assistants as tools and prompts. */
 export class WooksMcp extends WooksAdapterBase {
   protected logger: TConsoleBase
   protected eventContextOptions: EventContextOptions
   private readonly tools = new Map<string, TRegisteredTool>()
+  private readonly prompts = new Map<string, TRegistered<Prompt>>()
   private readonly allowedOrigins: Set<string>
 
   constructor(
@@ -65,19 +77,13 @@ export class WooksMcp extends WooksAdapterBase {
     handler: TWooksHandler<ResType>,
   ): void {
     const { visible, authorize, ...description } = options
-    if (!TOOL_NAME.test(name)) {
-      throw new Error(
-        `[event-mcp] "${name}" is not a name for a tool: use 1 to 128 of A-Z a-z 0-9 _ - .`,
-      )
-    }
-    if (this.tools.has(name)) {
-      throw new Error(`[event-mcp] The tool "${name}" is already registered`)
-    }
+    assertName('tool', name, this.tools)
     assertObjectSchema(name, 'inputSchema', description.inputSchema)
     if (description.outputSchema) {
       assertObjectSchema(name, 'outputSchema', description.outputSchema)
     }
     this.tools.set(name, {
+      label: `tool "${name}"`,
       description: { name, ...description } as Tool,
       visible,
       authorize,
@@ -85,11 +91,36 @@ export class WooksMcp extends WooksAdapterBase {
     })
   }
 
+  /**
+   * Registers a prompt: a ready-made text that a person picks in the program of the assistant. The
+   * handler takes no arguments and returns the text, which is sent as a message of the user.
+   */
+  prompt<ResType = unknown>(
+    name: string,
+    options: TMcpPromptOptions,
+    handler: TWooksHandler<ResType>,
+  ): void {
+    const { visible, ...description } = options
+    assertName('prompt', name, this.prompts)
+    this.prompts.set(name, {
+      label: `prompt "${name}"`,
+      description: { name, ...description },
+      visible,
+      handler,
+    })
+  }
+
   /** The tools that the current HTTP request can see, in the order they were registered. */
-  async listTools(): Promise<Tool[]> {
-    const tools = [...this.tools.values()]
-    const visible = await Promise.all(tools.map((tool) => this.isVisible(tool)))
-    return tools.filter((_, i) => visible[i]).map((tool) => tool.description)
+  listTools(): Promise<Tool[]> {
+    return this.listVisible(this.tools)
+  }
+
+  private async listVisible<T extends Tool | Prompt>(
+    registered: Map<string, TRegistered<T>>,
+  ): Promise<T[]> {
+    const all = [...registered.values()]
+    const visible = await Promise.all(all.map((one) => this.isVisible(one)))
+    return all.filter((_, i) => visible[i]).map((one) => one.description)
   }
 
   private isAllowedOrigin(origin: string | undefined): boolean {
@@ -181,7 +212,9 @@ export class WooksMcp extends WooksAdapterBase {
     instructions: string | undefined,
   ): Server {
     const { name, version = '1.0.0' } = this.opts
-    const server = new Server({ name, version }, { capabilities: { tools: {} }, instructions })
+    const hasPrompts = this.prompts.size > 0
+    const capabilities = { tools: {}, ...(hasPrompts && { prompts: {} }) }
+    const server = new Server({ name, version }, { capabilities, instructions })
     server.setRequestHandler('tools/list', async () => ({
       tools: await run(ctx, () => this.listTools()),
     }))
@@ -200,6 +233,28 @@ export class WooksMcp extends WooksAdapterBase {
         progress: this.createProgress(mcpReq, signal),
       })
     })
+    if (hasPrompts) {
+      server.setRequestHandler('prompts/list', async () => ({
+        prompts: await run(ctx, () => this.listVisible(this.prompts)),
+      }))
+      server.setRequestHandler('prompts/get', async ({ params }, { mcpReq }) => {
+        const prompt = this.prompts.get(params.name)
+        if (!prompt || !(await run(ctx, () => this.isVisible(prompt)))) {
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            `There is no prompt "${params.name}"`,
+          )
+        }
+        return this.getPrompt(ctx, prompt, {
+          tool: '',
+          prompt: params.name,
+          input: {},
+          clientInfo: server.getClientVersion(),
+          signal,
+          progress: this.createProgress(mcpReq, signal),
+        })
+      })
+    }
     return server
   }
 
@@ -221,12 +276,12 @@ export class WooksMcp extends WooksAdapterBase {
     }
   }
 
-  private async isVisible({ visible, description }: TRegisteredTool): Promise<boolean> {
+  private async isVisible({ visible, label }: TRegistered<Tool | Prompt>): Promise<boolean> {
     try {
       return visible ? await visible() : true
     } catch (error) {
       if (!expectedErrorTexts(error)) {
-        this.logger.error(`Tool "${description.name}" is hidden, visible() failed`, error)
+        this.logger.error(`The ${label} is hidden, visible() failed`, error)
       }
       return false
     }
@@ -234,35 +289,82 @@ export class WooksMcp extends WooksAdapterBase {
 
   private callTool(
     parent: EventContext,
-    { handler }: TRegisteredTool,
+    { label, handler }: TRegisteredTool,
     call: TMcpCall,
   ): Promise<CallToolResult> {
-    return createMcpContext({ ...this.eventContextOptions, parent }, { call }, async () => {
-      getContextInjector()?.hook('MCP', 'Handler:routed', call.tool)
+    return this.runCall(parent, call, async () => {
       try {
-        const result = await handler()
-        // as for any other event, an error that the handler returns counts like one that it throws
-        return result instanceof Error ? this.errorResult(result, call) : toCallToolResult(result)
+        return toCallToolResult(await resultOf(handler))
       } catch (error) {
-        return this.errorResult(error, call)
+        const texts = this.errorTexts(error, label, call.signal)
+        return { ...textResult(texts ?? [UNEXPECTED]), isError: true }
       }
     })
   }
 
-  private errorResult(error: unknown, { tool, signal }: TMcpCall): CallToolResult {
+  /** The protocol has no result for a prompt that failed, so an error answers the request. */
+  private getPrompt(
+    parent: EventContext,
+    { label, handler }: TRegistered<Prompt>,
+    call: TMcpCall,
+  ): Promise<GetPromptResult> {
+    return this.runCall(parent, call, async () => {
+      try {
+        return toPromptResult(await resultOf(handler))
+      } catch (error) {
+        const texts = this.errorTexts(error, label, call.signal)
+        throw texts
+          ? new ProtocolError(ProtocolErrorCode.InvalidParams, texts.join('\n'))
+          : new ProtocolError(ProtocolErrorCode.InternalError, UNEXPECTED)
+      }
+    })
+  }
+
+  /** Runs `fn` as an event of its own, a child of the HTTP request. */
+  private runCall<T>(parent: EventContext, call: TMcpCall, fn: () => Promise<T>): Promise<T> {
+    return createMcpContext({ ...this.eventContextOptions, parent }, { call }, () => {
+      // a tool may have the same name: no name has a colon
+      const route = call.prompt === undefined ? call.tool : `prompt:${call.prompt}`
+      getContextInjector()?.hook('MCP', 'Handler:routed', route)
+      return fn()
+    })
+  }
+
+  /** What the client may read about an error. `undefined` for an unexpected one: it is logged. */
+  private errorTexts(error: unknown, label: string, signal: AbortSignal): string[] | undefined {
     let texts: string[] | undefined
     try {
       const text = this.opts.errorText?.(error)
       texts = text === undefined ? expectedErrorTexts(error) : [text]
     } catch (error_) {
-      this.logger.error(`No text for an error of the tool "${tool}"`, error_)
+      this.logger.error(`No text for an error of the ${label}`, error_)
     }
     if (!texts) {
       // a handler that stops because the client is gone did nothing wrong
       const stopped = signal.aborted && (error as Error | undefined)?.name === 'AbortError'
-      this.logger[stopped ? 'debug' : 'error'](`Uncaught error in the tool "${tool}"`, error)
+      this.logger[stopped ? 'debug' : 'error'](`Uncaught error in the ${label}`, error)
     }
-    return { ...textResult(texts ?? [UNEXPECTED]), isError: true }
+    return texts
+  }
+}
+
+/** As for any other event, an error that the handler returns counts like one that it throws. */
+async function resultOf(handler: TWooksHandler): Promise<unknown> {
+  const result = await handler()
+  if (result instanceof Error) {
+    throw result
+  }
+  return result
+}
+
+function assertName(kind: 'tool' | 'prompt', name: string, registered: Map<string, unknown>): void {
+  if (!NAME.test(name)) {
+    throw new Error(
+      `[event-mcp] "${name}" is not a name for a ${kind}: use 1 to 128 of A-Z a-z 0-9 _ - .`,
+    )
+  }
+  if (registered.has(name)) {
+    throw new Error(`[event-mcp] The ${kind} "${name}" is already registered`)
   }
 }
 

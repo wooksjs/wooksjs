@@ -71,8 +71,11 @@ export async function startServer(
 export interface TTestClient {
   callTool: Client['callTool']
   listTools: Client['listTools']
+  getPrompt: Client['getPrompt']
+  listPrompts: Client['listPrompts']
   close: () => Promise<void>
   getInstructions: () => string | undefined
+  getServerCapabilities: Client['getServerCapabilities']
   getServerVersion: () => { name: string; version: string } | undefined
   protocol: string | undefined
 }
@@ -106,8 +109,11 @@ const connectOld: TConnect = async (url, opts) => {
     // here the options are the third argument
     callTool: (params: any, options: any) => client.callTool(params, undefined, options),
     listTools: () => client.listTools(),
+    getPrompt: (params: any, options: any) => client.getPrompt(params, options),
+    listPrompts: () => client.listPrompts(),
     close: () => client.close(),
     getInstructions: () => client.getInstructions(),
+    getServerCapabilities: () => client.getServerCapabilities(),
     getServerVersion: () => client.getServerVersion(),
     protocol: transport.protocolVersion,
   } as unknown as TTestClient
