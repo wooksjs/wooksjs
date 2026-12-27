@@ -1,3 +1,18 @@
+## [0.8.35](https://github.com/wooksjs/wooksjs/compare/v0.8.34...v0.8.35) (2026-12-27)
+
+
+### Bug Fixes
+
+* **event-mcp:** a result with a symbol key reaches older clients ([e6439f2](https://github.com/wooksjs/wooksjs/commit/e6439f2f45963193bcbf96a8ad301d709b40e9b5))
+* **event-mcp:** the 405 says to send POST ([cd969ae](https://github.com/wooksjs/wooksjs/commit/cd969ae20500dff2588c267ed7e4451104e0ce7e))
+* **event-mcp:** the status of a refused message is set on the response too ([31e3d81](https://github.com/wooksjs/wooksjs/commit/31e3d816d71ee75b21b74634508d621da3e03c0f))
+
+
+### Performance Improvements
+
+* **event-mcp:** no copy of the body, the headers and a plain result ([c5f6577](https://github.com/wooksjs/wooksjs/commit/c5f657724ecaa6e4c9c95ef70e6c04032532211f))
+* **event-ws:** the route method of a message event is looked up once ([9375a5c](https://github.com/wooksjs/wooksjs/commit/9375a5c964bf83c41f33ca047ed3ef7546a54e2e))
+* **http-body:** the chunks of an upload are no longer copied ([c4a9c51](https://github.com/wooksjs/wooksjs/commit/c4a9c51542703d09893e299b0839235264a7a8d4))
 ## [0.8.34](https://github.com/wooksjs/wooksjs/compare/v0.8.33...v0.8.34) (2026-12-27)
 
 
