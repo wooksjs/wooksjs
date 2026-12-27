@@ -29,6 +29,7 @@ describe('HTTP', () => {
     const response = await fetch(url, { method, headers: { accept: 'text/event-stream' } })
     expect(response.status).toBe(405)
     expect(response.headers.get('allow')).toBe('POST')
+    expect(await response.text()).toContain('Send JSON-RPC messages with POST')
   })
 
   it('refuses the Origin of a page that is not allowed', async () => {

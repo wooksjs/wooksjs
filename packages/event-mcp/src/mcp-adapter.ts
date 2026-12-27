@@ -141,7 +141,7 @@ export class WooksMcp extends WooksAdapterBase {
     const response = useResponse(ctx)
     if (method !== 'POST') {
       response.setHeader('allow', 'POST')
-      throw new HttpError(405)
+      throw new HttpError(405, 'Send JSON-RPC messages with POST')
     }
     if (!this.isAllowedOrigin(headers.origin)) {
       throw new HttpError(403, 'This Origin is not allowed')
