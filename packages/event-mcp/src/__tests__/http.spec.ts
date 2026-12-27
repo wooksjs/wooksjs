@@ -196,9 +196,16 @@ describe('HTTP', () => {
       ['no message', '"tools/call"'],
       ['nothing', ''],
     ])('cannot be passed by: %s', async (_, body) => {
-      const { url } = await startServer(setup)
+      let status: number | undefined
+      const { url } = await startServer(setup, {}, async (mcp) => {
+        const answer = await mcp.handle()
+        status = useResponse().status
+        return answer
+      })
       const response = await post(url, body)
       expect(response.status).toBe(400)
+      // code around it, such as an access log, sees the refusal too
+      expect(status).toBe(400)
       expect(await response.json()).toMatchObject({ jsonrpc: '2.0', id: null, error: {} })
       expect(handler).not.toHaveBeenCalled()
     })

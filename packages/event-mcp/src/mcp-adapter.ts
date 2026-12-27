@@ -156,6 +156,7 @@ export class WooksMcp extends WooksAdapterBase {
     const body = (await rawBody()).toString()
     const message = parseMessage(body)
     if (!message) {
+      response.setStatus(400)
       return refuseMessage()
     }
     const tool = await this.findTool(message)
