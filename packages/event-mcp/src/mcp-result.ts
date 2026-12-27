@@ -28,11 +28,16 @@ export function toCallToolResult(value: unknown): CallToolResult {
   }
   const text = typeof value === 'string' ? value : (JSON.stringify(value) ?? '')
   const result = textResult([text])
-  // by its JSON: a Date is a string there, and an instance of a class a plain object, as it must be
-  if (typeof value === 'object' && text.startsWith('{')) {
-    result.structuredContent = JSON.parse(text)
+  if (value && typeof value === 'object' && text.startsWith('{')) {
+    // an instance of a class by its JSON: a plain object, as it must be
+    result.structuredContent = isPlainObject(value) ? value : JSON.parse(text)
   }
   return result
+}
+
+/** An object whose JSON has the same keys. (What is inside of it is sent as JSON anyway.) */
+function isPlainObject(value: object): value is Record<string, unknown> {
+  return Object.getPrototypeOf(value) === Object.prototype && !('toJSON' in value)
 }
 
 /** One message of the user with the text that the handler of a prompt returned. */

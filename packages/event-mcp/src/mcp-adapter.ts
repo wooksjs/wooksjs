@@ -153,8 +153,7 @@ export class WooksMcp extends WooksAdapterBase {
       }
     })
 
-    const body = (await rawBody()).toString()
-    const message = parseMessage(body)
+    const message = parseMessage((await rawBody()).toString())
     if (!message) {
       response.setStatus(400)
       return refuseMessage()
@@ -175,11 +174,10 @@ export class WooksMcp extends WooksAdapterBase {
     }).fetch(
       new Request('http://localhost/', {
         method,
-        headers: toWebHeaders(headers),
-        body,
+        headers: toHeaderList(headers),
         signal: abort.signal,
       }),
-      // so it cannot understand the body in another way than the checks above
+      // instead of the body, so it cannot be understood in another way than by the checks above
       { parsedBody: message },
     )
     if (answer.status >= 500) {
@@ -416,15 +414,15 @@ function refuseMessage(): Response {
   return Response.json({ jsonrpc: '2.0', id: null, error }, { status: 400 })
 }
 
-function toWebHeaders(headers: IncomingHttpHeaders): Headers {
-  const result = new Headers()
+function toHeaderList(headers: IncomingHttpHeaders): Array<[string, string]> {
+  const list: Array<[string, string]> = []
   for (const [name, value] of Object.entries(headers)) {
     // HTTP/2 adds names like ":path"
     if (value !== undefined && !name.startsWith(':')) {
-      result.set(name, Array.isArray(value) ? value.join(', ') : value)
+      list.push([name, Array.isArray(value) ? value.join(', ') : value])
     }
   }
-  return result
+  return list
 }
 
 /**

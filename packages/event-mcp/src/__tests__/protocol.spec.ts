@@ -95,6 +95,7 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
         mcp.tool(name, { inputSchema: NO_INPUT }, () => result)
       add('object', { total: 1, at: new Date(0) })
       add('instance', new Animal())
+      add('own_json', { secret: 1, toJSON: () => ({ total: 3 }) })
       add('async', Promise.resolve({ total: 2 }))
       add('string', 'Saved')
       add('nothing', undefined)
@@ -117,6 +118,11 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
     expect((await call('instance')).structuredContent).toEqual({
       name: 'Rex',
       born: '1970-01-01T00:00:00.000Z',
+    })
+    // WHY: a plain object is sent without a copy, but not one that has its own JSON
+    expect(await call('own_json')).toEqual({
+      content: text('{"total":3}'),
+      structuredContent: { total: 3 },
     })
     expect(await call('async')).toEqual({
       content: text('{"total":2}'),
