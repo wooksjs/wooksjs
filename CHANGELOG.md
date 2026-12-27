@@ -1,3 +1,9 @@
+## [0.8.33](https://github.com/wooksjs/wooksjs/compare/v0.8.32...v0.8.33) (2026-12-27)
+
+
+### Features
+
+* **event-mcp:** prompts, ready-made texts that a person picks in the client ([2443609](https://github.com/wooksjs/wooksjs/commit/2443609934ca7129b31878d60e88d42f72e13fb6))
 ## [0.8.32](https://github.com/wooksjs/wooksjs/compare/v0.8.31...v0.8.32) (2026-12-26)
 
 
