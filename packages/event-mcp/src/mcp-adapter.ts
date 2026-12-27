@@ -352,14 +352,15 @@ export class WooksMcp extends WooksAdapterBase {
     return texts
   }
 
-  private logError(error: unknown, message: string): void {
+  /** Never rejects, so nobody has to wait for it. */
+  private async logError(error: unknown, message: string): Promise<void> {
     const { logError } = this.opts
     if (!logError) {
       this.logger.error(message, error)
       return
     }
     try {
-      logError(error, message)
+      await logError(error, message)
     } catch (error_) {
       this.logger.error(`logError failed. ${message}`, error_)
     }

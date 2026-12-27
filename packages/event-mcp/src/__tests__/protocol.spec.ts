@@ -253,6 +253,9 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
           throw new SyntaxError('hunter2')
         }
         mcp.tool('broken', { inputSchema: NO_INPUT, visible }, () => 'x')
+        mcp.tool('unsaved', { inputSchema: NO_INPUT }, () => {
+          throw new Error('unsaved')
+        })
         mcp.tool('unlogged', { inputSchema: NO_INPUT }, () => {
           throw new Error('unlogged')
         })
@@ -261,6 +264,9 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
         logError: (error, message) => {
           if ((error as Error).message === 'unlogged') {
             throw new Error('hunter3')
+          }
+          if ((error as Error).message === 'unsaved') {
+            return Promise.reject(new Error('no database'))
           }
           const agent = useRequest().headers['x-user'] as string
           lines.push(`${message}: ${(error as Error).name} (${agent})`)
@@ -281,6 +287,8 @@ describe.each(clients)('$name', ({ connect, protocol }) => {
     expect((await client.callTool({ name: 'unlogged' })).content).toEqual(text('Internal error'))
     expect(log.error).toHaveBeenCalledTimes(1)
     expect(log.error.mock.calls[0][0]).toContain('logError')
+    expect((await client.callTool({ name: 'unsaved' })).content).toEqual(text('Internal error'))
+    expect(log.error).toHaveBeenCalledTimes(2)
   })
 
   it('hides a tool from the list and from calls', async () => {

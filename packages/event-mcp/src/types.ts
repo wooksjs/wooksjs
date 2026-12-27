@@ -33,7 +33,7 @@ export interface TWooksMcpOptions {
    * `message` says where it happened, for example `Uncaught error in the tool "save"`. By default
    * the whole error is logged: its message can quote private data.
    */
-  logError?: (error: unknown, message: string) => void
+  logError?: (error: unknown, message: string) => void | Promise<void>
   /** Custom logger. */
   logger?: TConsoleBase
 }
