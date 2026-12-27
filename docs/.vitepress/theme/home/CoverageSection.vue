@@ -45,6 +45,15 @@ const GROUPS: Array<[title: string, all: string, links: Link[]]> = [
         ],
     ],
     [
+        'MCP',
+        '/mcp/',
+        [
+            ['Tools for AI assistants', '/mcp/'],
+            ['Show a tool only to some users', '/mcp/#who-can-call-what'],
+            ['Progress of long work', '/mcp/#long-work'],
+        ],
+    ],
+    [
         'For all of them',
         '/wooks/',
         [
@@ -130,7 +139,7 @@ li a:hover {
 }
 @media (min-width: 960px) {
     .groups {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }
 @media (max-width: 639px) {
