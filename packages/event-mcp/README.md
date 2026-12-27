@@ -7,7 +7,7 @@
 </a>
 </p>
 
-MCP adapter for Wooks: offers functions of your app to AI assistants as tools, on a route of `@wooksjs/event-http`. The Model Context Protocol itself comes from the official package `@modelcontextprotocol/server`.
+MCP adapter for Wooks: offers functions of your app to AI assistants as tools and prompts, on a route of `@wooksjs/event-http`. The Model Context Protocol itself comes from the official package `@modelcontextprotocol/server`.
 
 ## Installation
 
