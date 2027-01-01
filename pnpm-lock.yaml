@@ -213,7 +213,7 @@ importers:
         specifier: ^0.3.10
         version: 0.3.10
       ws:
-        specifier: ^8.23.0
+        specifier: ^8.23.4
         version: 8.23.4
     devDependencies:
       '@types/ws':
@@ -299,7 +299,7 @@ importers:
   packages/ws-client:
     dependencies:
       ws:
-        specifier: ^8.23.0
+        specifier: ^8.23.4
         version: 8.23.4
     devDependencies:
       typescript:
